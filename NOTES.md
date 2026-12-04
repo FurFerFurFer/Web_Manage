@@ -505,10 +505,12 @@ Before changing the cloud shape, provide:
 
 ### Open problem
 
-The main pages load React development builds, React DOM, Babel, Tailwind, and Firebase from
-CDNs at runtime. This preserves a simple static workflow but leaves runtime compilation,
-network-dependent rendering, no lockfile, weak module boundaries, and no production build
-that validates inline JSX before deployment.
+The React pages load React and React DOM (18.3.1 production builds), Tailwind's Play CDN and
+Firebase from CDNs at runtime, each at an exact version, and compile their inline JSX in the
+browser. `scripts/jsx-cache.js` keeps the compiled copy in IndexedDB, so Babel is fetched and run
+only on the first open after a page changes. This preserves a simple static workflow but still
+leaves compilation in the visitor's browser on that first open, network-dependent rendering, no
+lockfile, weak module boundaries, and no build step that validates inline JSX before deployment.
 
 ### Proposed direction
 
@@ -547,7 +549,8 @@ beyond calendar aggregation and the currently covered browser regressions.
 - Import/export normalization.
 - Goal-tree operations.
 - Mind-map reference resolution.
-- Progress streak calculations.
+- The streak's consecutive-day count (`calcStreak` in `progress.html`). The active-day rule it
+  reads is covered (`review-core.test.js`).
 - SIR date calculations.
 - Revision and conflict rules.
 
@@ -557,19 +560,6 @@ beyond calendar aggregation and the currently covered browser regressions.
 - Duplicate source-dump import follows the selected policy.
 - Same-key two-tab conflicts are visible.
 - Remote conflict decisions preserve the selected version.
-
-### A date bug in the suite: six timetable cases fail at the end of a month
-
-The timetable section of `tests/browser.test.js` seeds its classes on `MONDAY = nextDow(1)`, the
-next Monday from today. Home and a Documentations calendar block open on the current month, and
-`CLICK_CAL_DAY` matches a cell by its day number alone. When next Monday falls in the next month —
-the last one to six days of a month — the case clicks the wrong day, and six cases time out:
-the Home and Documentations twins of `draws the same class`, `does not draw a day a class was
-removed from` and `carries the detail in the block tooltip`. Their Progress twins pass. Seen on
-2026-10-29, where it failed identically on a pristine copy of `1c111c5`
-(docs/VERIFICATION-LOG.md, the Projects entry). The fix is in the test only: open the month
-calendar on `MONDAY`'s month first, or match the cell by its full date rather than its day number.
-Until then a run in that window reads six red cases that are not a regression.
 
 ### Interaction matrix still needed
 
@@ -1297,6 +1287,11 @@ opened-out tree are the draft the user approved the same evening. None of these 
 - **Kolb drafts** (`kolbDrafts`) are not listed; they live in the notes widget's Kolbs tab.
 - **Remembering the last folder or search** would be a browser key of its own — the first thing
   search would write. Only if asked.
+- **Back after a same-page link.** A link to the page you are on is followed in place
+  (`page-nav.js`, 2026-12-04) and REPLACES the address, so Back leaves to the page you came
+  from rather than returning to where you were on this one. Pushing instead would need every
+  page to answer `popstate` too, and their own tab clicks to join the history, or Back would
+  skip between some views and not others. Only if asked.
 - **Some Go → buttons open the right page but not the exact item**: a supporting action opens
   `progress.html#actions`, a FILES folder opens the tab rather than the folder, and a Sorted note
   or Journal day has no page at all. A goal-tree link is listed only where its original lives.
@@ -1320,6 +1315,33 @@ opened-out tree are the draft the user approved the same evening. None of these 
   lives, not on the Storages page's twin tab.
 - **The opened-out tree stops at 400 rows** with "… and more"; a branch beyond that is reached
   by going into it.
+
+## Proposal 25: Speed and Safety Follow-ups
+
+Built on 2026-11-30 (README, "Current Technology Stack", "Home and workspace management", "Marginal
+Gains", "Note to self"). None of these is authorized.
+
+- **"Last exported N days ago" on Home.** Offered with the safety copies and not built. It needs
+  the day of the last export stored somewhere, which would be a new key.
+- **Asking the browser to keep the copies.** `navigator.storage.persist()` would make the
+  browser less willing to clear `track_safety_copies` (and the compiled-page cache) when space
+  runs low. Safari clears site storage more readily. Some browsers prompt for it, and whether to
+  ask is the user's call.
+- **The copies are one device's.** Nothing rolls back the cloud copy. A rolling cloud-side backup
+  belongs with Proposal 5, and it would need its own Firestore rules block.
+- **A reflection box on This week.** Left out on purpose: prompts would come from the user's
+  iCanStudy theory, and storing what is written would be a new slot field.
+- **The level chart's top band says UC C for 8–10.** The app's level templates label 8 and 9
+  "UC IC"; `docs/CONCEPTS.md` reads that as a typo, not yet confirmed. If the templates are
+  right, `TrackReview.STAGES` changes.
+- **The colour rule's evidence has aged.** `docs/contracts/appearance.md` says Chrome drops
+  `var()` in an SVG presentation attribute. Chrome 157 resolves it (checked 2026-11-30), so a
+  `fill=` regression on a chart would no longer show in this suite. The rule still stands for
+  other engines; Safari is unverified.
+- **The compiled-page cache keeps one copy per page and never expires one.** A page changed and
+  reverted compiles again. Four records of up to ~1 MB of code each, no user data.
+- **`progress.html`'s `calcStreak` is the last streak code outside a core module.** Moving the
+  consecutive-day count beside `activeDays` would let Home show the streak number too.
 
 ## Track World: Computer Feasibility
 

@@ -15,7 +15,8 @@
       search again and click again … until I hit the button" — and nothing
       but Go → leaves the page.
    5. Bigger parents first; a search inside a folder stays inside it.
-   6. A Go to the page it is on reloads there (pages read ?/# once).
+   6. A Go to the page it is on goes there in place, without a reload
+      (page-nav.js; the other pages in tests/page-nav-browser.test.js).
    7. A folder already on the crumbs (a mind-map loop) is not entered again.
    8. The keys; the phone; print.
    9. "Look real": the five pages at the top, and a SUB-TAB is a heading in
@@ -340,14 +341,22 @@ test('universal search', skipUnlessChrome, async t => {
         'Chemistry',
         '  Organic',
         '    Alkanes',
-        '      Kolb · 2026-03-05',
-        '      MG · slow down at the start',
         '    Loop A',
         '      Loop B',
         '        ↻ Loop A',
         '      Deep',
         '        Deeper'
-      ], 'opened out to the last leaf — the Kolb and MG too — with a loop drawn ↻ and not followed');
+      ], 'opened out to the last leaf, with a loop drawn ↻ and not followed — and no Kolb or MG of a mind map BELOW it ' +
+        '(the user, 2026-12-01: "Don\'t need this on overall of MM — I need it only appear on clicking a MM")');
+
+      await page.evaluate(TREE_CLICK, 'Alkanes');
+      assert.deepEqual(await page.evaluate(CRUMBS), ['All', 'Knowledge Record', 'SRCH', 'Chemistry', 'Organic', 'Alkanes'],
+        'a mind map whose Kolb and MG the tree left out is still gone into on a click');
+      assert.deepEqual(await page.evaluate(LIST), ['Kolb · 2026-03-05', 'MG · slow down at the start'], 'and there they are, in the list');
+      assert.deepEqual(await page.evaluate(TREE), ['Kolb · 2026-03-05', 'MG · slow down at the start'], 'and in its own tree');
+      await page.evaluate(function () { document.querySelector('#tsr [data-tsr-crumb="2"]').click(); return true; });
+      await page.evaluate(PICK, 'Chemistry');
+      assert.equal(await page.evaluate(D_TITLE), 'Chemistry', 'back on Chemistry for the rest of the walk');
 
       await page.evaluate(TREE_CLICK, 'Deeper');
       assert.deepEqual(await page.evaluate(CRUMBS), ['All', 'Knowledge Record', 'SRCH', 'Chemistry', 'Organic', 'Loop A', 'Deep'],
@@ -363,7 +372,8 @@ test('universal search', skipUnlessChrome, async t => {
       assert.deepEqual(await page.evaluate(LIST), ['Alkanes', 'Loop A'], 'inside Organic');
       await page.evaluate(PICK, 'Alkanes');
       assert.deepEqual(await page.evaluate(CRUMBS), ['All', 'Knowledge Record', 'SRCH', 'Chemistry', 'Organic'], 'one level down: still shown, not gone into');
-      assert.deepEqual(await page.evaluate(TREE), ['Alkanes', '  Kolb · 2026-03-05', '  MG · slow down at the start']);
+      assert.deepEqual(await page.evaluate(TREE), ['Alkanes', '  Kolb · 2026-03-05', '  MG · slow down at the start'],
+        'the mind map clicked: its own Kolb and MG are in its tree');
       await page.evaluate(TREE_CLICK, 'Alkanes');
       assert.deepEqual(await page.evaluate(CRUMBS), ['All', 'Knowledge Record', 'SRCH', 'Chemistry', 'Organic', 'Alkanes'],
         'the tree\'s top: the search goes into it');
@@ -456,17 +466,22 @@ test('universal search', skipUnlessChrome, async t => {
     } finally { await page.close(); }
   });
 
-  await t.test('SEARCH: a Go → to the page it is on reloads there, since pages read ? and # once', async () => {
+  await t.test('SEARCH: a Go → to the page it is on goes there IN PLACE, without a reload (page-nav.js)', async () => {
+    // Until 2026-12-04 this reloaded; the user asked "when I'm already on the
+    // page … just take me there not reload again". The other pages' cases are
+    // in tests/page-nav-browser.test.js.
     const page = await open('progress.html');
     try {
+      await page.waitFor(function () { return !!document.querySelector('#root .track-tabbar'); }, { timeout: 60000, message: 'the Schedule mounted' });
       await page.evaluate(function () { window.__beforeGo = 1; return true; });
       await page.evaluate(OPEN); await opened(page);
       await page.evaluate(TYPE, 'read a chapter'); await settle();
       assert.deepEqual(await page.evaluate(ROWS), ['Schedule › ■ ACTIONS › Read a chapter']);
-      await page.evaluate(function () { document.querySelector('#tsr .tsr-row .tsr-go').click(); return true; });
-      await page.waitFor(function () { return location.hash === '#actions' && window.__beforeGo === undefined; },
-        { timeout: 30000, message: 'the page reloaded at #actions' });
-      await page.waitFor(function () { return !!document.getElementById('tsr-btn'); }, { timeout: 60000, message: 'remounted' });
+      await page.evaluate(function () { var g = document.querySelector('#tsr .tsr-row .tsr-go'); setTimeout(function () { g.click(); }, 0); return true; });
+      await page.waitFor(function () { return location.hash === '#actions' && !!document.querySelector('[data-actions-tab]'); },
+        { timeout: 30000, message: 'the ■ ACTIONS tab' });
+      await sleep(300);
+      assert.equal(await page.evaluate(function () { return window.__beforeGo; }), 1, 'no reload');
       assert.equal(await page.evaluate(function () { return document.getElementById('tsr'); }), null, 'and search is shut');
     } finally { await page.close(); }
   });
@@ -573,7 +588,8 @@ test('universal search', skipUnlessChrome, async t => {
           rows: Array.prototype.map.call(document.querySelectorAll('#tsr .tsr-t-row'), function (r) { return Math.round(r.getBoundingClientRect().height); }) };
       });
       assert.equal(tree.list, 'none', 'a mind map\'s tree replaces the list too');
-      assert.ok(tree.rows.length >= 9 && tree.rows.every(h => h >= 44), 'every tree row is at least 44px: ' + tree.rows.join(','));
+      // 8: Chemistry's tree without Alkanes' Kolb and MG (2026-12-01) — see the tree case.
+      assert.ok(tree.rows.length >= 8 && tree.rows.every(h => h >= 44), 'every tree row is at least 44px: ' + tree.rows.join(','));
       await page.evaluate(TREE_CLICK, 'Deep');
       assert.equal(await page.evaluate(function () { return getComputedStyle(document.querySelector('#tsr .tsr-list')).display; }), 'block',
         'a name in the tree moves the search, and the list shows where it went');

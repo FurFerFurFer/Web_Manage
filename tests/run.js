@@ -98,11 +98,14 @@ const OFFLINE_FILES = ['calendar-core.test.js', 'schema.test.js', 'notes-core.te
 // given into a label or a month folder — "2026-03" is the stored day's first
 // seven characters, never a Date — and its structural case rejects date code,
 // id minting and storage.
+// review-core.js (the level chart and Home's "This week") is given the week's
+// seven days and today; a day's distance is milestone-core.js's dayDiff,
+// integer arithmetic on the string. Its structural case rejects date code.
 const UNSWEPT_FILES = ['true-storage-core.test.js', 'source-dump-core.test.js', 'graph-layout.test.js',
   'doc-table-core.test.js', 'schedule-paste-core.test.js', 'quest-core.test.js', 'milestone-core.test.js',
   'goal-core.test.js', 'project-core.test.js', 'viewport.test.js', 'journey-core.test.js', 'strat-core.test.js',
   'mm-tree-core.test.js', 'kolb-core.test.js', 'files-core.test.js', 'file-store.test.js', 'cdp-cleanup.test.js',
-  'search-core.test.js'];
+  'search-core.test.js', 'review-core.test.js'];
 
 for (const tz of zones)
   for (const file of OFFLINE_FILES)
@@ -123,6 +126,7 @@ if (offlineOnly) {
   run('Firebase conflict banner (headless Chrome, synthetic cloud)', 'firebase-sync.test.js');
   run('browser (headless Chrome via CDP)', 'browser.test.js');
   run('Universal Search (headless Chrome via CDP)', 'search-browser.test.js');
+  run('Same-page links in place (headless Chrome via CDP)', 'page-nav-browser.test.js');
 }
 
 const failed = results.filter(r => !r.ok);

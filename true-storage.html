@@ -8,8 +8,9 @@
   <link rel="apple-touch-icon" href="assets/icons/storage-180.png?v=1">
   <script src="scripts/theme.js?v=1"></script>
   <script src="scripts/viewport.js?v=2"></script>
-  <script src="scripts/storage-guard.js?v=2"></script>
+  <script src="scripts/storage-guard.js?v=3"></script>
   <script src="scripts/schema.js?v=12"></script>
+  <script src="scripts/safety-copies.js?v=1"></script>
   <script src="scripts/milestone-core.js?v=4"></script>
   <script src="scripts/kolb-core.js?v=1"></script>
   <script src="scripts/graph-layout.js?v=1"></script>
@@ -19,16 +20,19 @@
   <script src="scripts/files-core.js?v=6"></script>
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/calendar-core.js?v=15"></script>
-  <script src="scripts/note-to-self-core.js?v=3"></script>
+  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/page-nav.js?v=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="scripts/firebase-sync.js?v=3"></script>
-  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-  <script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
-  <link rel="stylesheet" href="styles/styles.css?v=31">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <!-- The page's JSX below runs from a compiled copy kept in IndexedDB; Babel is
+       fetched only when the page has changed since that copy was made. -->
+  <script src="scripts/jsx-cache.js?v=1" data-jsx="true-storage"></script>
+  <link rel="stylesheet" href="styles/styles.css?v=32">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>
     tailwind.config = {
       theme: { extend: { colors: { gray: { 950: '#0e1210' } } } }
@@ -37,7 +41,7 @@
 </head>
 <body class="app-page ks02-page">
   <div id="root"></div>
-  <script type="text/babel">
+  <script type="text/x-track-jsx">
     const { useState, useMemo, useRef, useEffect, useCallback } = React;
 
     const TS = window.TrackTrueStorage;
@@ -1603,8 +1607,15 @@
         setMms(slot.mms||[]);
         setFiles(Array.isArray(slot.files)?slot.files:[]);
         loadedRef.current=true;
-        try {
-          const q=new URLSearchParams(location.search);
+        try { openAddressLinks(new URLSearchParams(location.search),slot,visible,1); } catch {}
+      },[slotReady]);
+
+      // The links this page reads from its address — ?storage=, ?file= and
+      // ?dump=[&mm=] — in ONE place: the mount effect above calls it once, at
+      // load, and the in-place handler below for a link to this page followed
+      // from Note to self or Universal Search (page-nav.js). `n` tells FILES a
+      // new request from the last one.
+      function openAddressLinks(q,slot,visible,n){
           // ?storage=<id> deep link, the counterpart of documentations.html's
           // ?page= and progress.html's ?date=. An id naming nothing opens nothing.
           const want=q.get('storage');
@@ -1626,7 +1637,7 @@
           if (wantFile!=null) {
             setView('files');
             const rec=TrackFiles.records(slot.files).find(r=>String(r.id)===wantFile);
-            if (rec) setFileRequest({id:rec.id,n:1});
+            if (rec) setFileRequest({id:rec.id,n});
           }
           const wantDump=q.get('dump');
           if (wantDump!=null) {
@@ -1640,8 +1651,26 @@
               if (link) setFocusDumpMm(link.mmId);
             }
           }
-        } catch {}
-      },[slotReady]);
+      }
+
+      // A link to this page followed IN PLACE (page-nav.js; the user's
+      // 2026-12-04 request: "when I'm already on the page … just take me there
+      // not reload again"): the tab its #hash names, by the tab bar's own
+      // goToView, then what its ?… names, read against a fresh read of the
+      // slot. Before the slot is loaded it says no, and the page loads at the
+      // address as it always did.
+      useEffect(()=>{
+        if (!window.TrackPageNav) return;
+        return window.TrackPageNav.handle(url=>{
+          if (!loadedRef.current) return false;
+          const db=_getTrackDB(), slots=db.slots||[];
+          const slot=slots.find(s=>s.id===db.activeSlotId)||slots[0];
+          if (!slot) return false;
+          goToView(viewFromHash());
+          openAddressLinks(new URLSearchParams(url.search),slot,visibleDumps(slot.sourceDumps),Date.now());
+          return true;
+        });
+      },[]);
 
       // The ring is a hint, not a mode: drop it once it has been seen — the
       // same 2.5s KS02 gives its own.
@@ -2097,7 +2126,7 @@
   <script src="scripts/journey-core.js?v=2"></script>
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=8"></script>
-  <script src="scripts/note-to-self.js?v=4"></script>
-  <script src="scripts/search.js?v=4"></script>
+  <script src="scripts/note-to-self.js?v=6"></script>
+  <script src="scripts/search.js?v=5"></script>
 </body>
 </html>

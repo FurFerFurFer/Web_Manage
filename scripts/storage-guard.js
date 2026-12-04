@@ -354,6 +354,10 @@
     loadDB: loadDB,
     dbBlocked: function () { return verdict().state === 'blocked'; },
     dbStatus: function () { var v = verdict(); return { state: v.state, errors: v.errors }; },
+    // The stored bytes exactly, or null: for a caller that must COPY them rather than
+    // read them (safety-copies.js, like downloadRawDB above). Anything that uses the
+    // data still goes through loadDB.
+    rawDB: readRaw,
     saveDB: function (db) {
       var v = verdict();
       // The load boundary said these bytes are unreadable. Anything written now would be

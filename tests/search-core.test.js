@@ -178,6 +178,12 @@ test('every tab and sub-tab matches the page\'s own tab table — rename one the
   const home = read('index.html');
   ['Workspaces', 'Universal calendar', 'Quest'].forEach(t =>
     assert.ok(home.indexOf('class="slot-panel-label">' + t + '<') >= 0, 'Home has no "' + t + '" panel' + fix));
+  // Each section's Go → names its anchor on Home (2026-12-04, so a Go → on
+  // Home scrolls there in place, and from another page lands there).
+  [['workspaces', 'home-workspaces'], ['calendar', 'home-calendar'], ['quest', 'home-quest']].forEach(([k, id]) => {
+    assert.equal(S.node(ix, 'tab:home:' + k).href, 'index.html#' + id);
+    assert.ok(home.indexOf('id="' + id + '"') >= 0, 'Home has no #' + id + ' for its ' + k + ' section' + fix);
+  });
   const widget = read('scripts/notes-widget.js');
   const wTabs = [...widget.matchAll(/\[(?:SORTED|DATE|KOLB), '([^']+)'\]/g)].map(m => m[1]);
   assert.deepEqual(titlesOf(subsOf('tab:home:notes')), wTabs, 'the notes widget\'s tabs' + fix);

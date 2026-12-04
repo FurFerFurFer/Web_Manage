@@ -7,14 +7,21 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232e6349%22/%3E%3Cg fill=%22none%22 stroke=%22white%22 stroke-width=%221.7%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2211%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%227.6%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%224.4%22/%3E%3C/g%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%221.7%22 fill=%22white%22/%3E%3C/svg%3E">
   <link rel="apple-touch-icon" href="assets/icons/home-180.png?v=1">
   <script src="scripts/theme.js?v=1"></script>
-  <script src="scripts/storage-guard.js?v=2"></script>
+  <script src="scripts/storage-guard.js?v=3"></script>
   <script src="scripts/schema.js?v=12"></script>
+  <script src="scripts/safety-copies.js?v=1"></script>
   <script src="scripts/milestone-core.js?v=4"></script>
   <script src="scripts/kolb-core.js?v=1"></script>
+  <script src="scripts/review-core.js?v=1"></script>
+  <!-- In the head on Home (2026-11-30), not at the end of the body: "This week"
+       reads Journal days through TrackNotes during the first renderSlots(),
+       which runs before any script below it has loaded. It is pure. -->
+  <script src="scripts/notes-core.js?v=4"></script>
   <script src="scripts/calendar-core.js?v=15"></script>
   <script src="scripts/quest-core.js?v=2"></script>
-  <script src="scripts/note-to-self-core.js?v=3"></script>
-  <link rel="stylesheet" href="styles/styles.css?v=31">
+  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/page-nav.js?v=1"></script>
+  <link rel="stylesheet" href="styles/styles.css?v=32">
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -61,7 +68,7 @@
       </a>
     </nav>
 
-    <section class="slot-panel" aria-labelledby="slot-panel-title">
+    <section class="slot-panel" id="home-workspaces" aria-labelledby="slot-panel-title">
       <div class="slot-panel-heading">
         <div>
           <span id="slot-panel-title" class="slot-panel-label">Workspaces</span>
@@ -85,9 +92,21 @@
         <input type="file" accept=".json" aria-label="Import workspace from JSON"
           onchange="importSlot(event)" class="file-input-hidden">
       </label>
+
+      <!-- Filled by renderCopies() only when opened: a closed list reads nothing. -->
+      <details class="copies" id="copies" ontoggle="if (this.open) renderCopies()">
+        <summary class="copies-summary">Safety copies
+          <span class="copies-hint">one a day, the last 14, kept on this device</span></summary>
+        <p class="copies-note">Each copy is all your data as it was when Track was first opened that day;
+          a day with no change since the last copy adds none. Restoring keeps what is here now as a
+          "before restore" copy first. The browser can clear these if the device runs out of space —
+          Export is still the copy you control.</p>
+        <p id="copies-status" class="copies-status" role="status" hidden></p>
+        <div id="copies-list" class="copies-list"></div>
+      </details>
     </section>
 
-    <section class="cal-panel" aria-labelledby="cal-panel-title">
+    <section class="cal-panel" id="home-calendar" aria-labelledby="cal-panel-title">
       <div class="cal-header">
         <div>
           <span id="cal-panel-title" class="slot-panel-label">Universal calendar</span>
@@ -109,7 +128,22 @@
       </div>
     </section>
 
-    <section class="quest-panel" aria-labelledby="quest-panel-title">
+    <section class="week-panel" id="week-panel" aria-labelledby="week-panel-title">
+      <div class="week-header">
+        <div>
+          <span id="week-panel-title" class="slot-panel-label">This week</span>
+          <span class="slot-panel-hint">Monday to Sunday in the active workspace, counted from what you saved — read-only.</span>
+        </div>
+        <div class="cal-month-nav">
+          <button type="button" class="cal-nav-btn" onclick="weekShift(-1)" aria-label="Previous week">‹</button>
+          <span id="week-label" class="cal-month-label"></span>
+          <button type="button" class="cal-nav-btn" onclick="weekShift(1)" aria-label="Next week">›</button>
+        </div>
+      </div>
+      <div id="week-body" class="week-body"></div>
+    </section>
+
+    <section class="quest-panel" id="home-quest" aria-labelledby="quest-panel-title">
       <div class="quest-header">
         <div>
           <span id="quest-panel-title" class="slot-panel-label">Quest</span>
@@ -127,6 +161,21 @@
     // be a bare JSON.parse whose catch never fired for 'null', '42' or '[…]'.
     function getDB() { return TrackStorage.loadDB(); }
     function saveDB(db) { return TrackStorage.saveDB(db); }
+
+    // A link to Home followed IN PLACE from Note to self or Universal Search
+    // (page-nav.js; the user's 2026-12-04 request: "when I'm already on the
+    // page … just take me there not reload again"): to the section its #hash
+    // names (#home-workspaces, #home-calendar, #home-quest), else the top.
+    // Nothing on Home reads its address otherwise, so there is nothing else
+    // to show.
+    if (window.TrackPageNav) window.TrackPageNav.handle(function (url) {
+      var id = '';
+      try { id = decodeURIComponent(url.hash.slice(1)); } catch (e) {}
+      var el = id ? document.getElementById(id) : null;
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+      else window.scrollTo(0, 0);
+      return true;
+    });
 
     /* ── the growth-ring section ──────────────────────────────────────────
        One ring per recorded month of the active workspace's life, innermost
@@ -310,6 +359,203 @@
       }
     }
 
+    /* ── This week ────────────────────────────────────────────────────────
+       One Monday-to-Sunday week of the active workspace, in numbers (the
+       user's 2026-11-30 "7"): Kolbs and their MG, level moves, SIR reviews
+       done / late / missed, phase moves, the milestones the week touches,
+       the active days and the Journal days. WHAT is counted is
+       TrackReview.week's (scripts/review-core.js); this only draws it.
+
+       The renderRings rules again: READ-ONLY (Home's write set stays the slot
+       list), it CANNOT THROW (every branch ends in "draw nothing"), and days
+       are LOCAL days — Monday is found from TrackSchema.localToday() and
+       TrackCalendar.dayShift, never from a UTC day. `weekOffset` is which
+       week, counted from this one; it lives here only, never stored. */
+    let weekOffset = 0;
+
+    function weekDays(offset) {
+      const today = TrackSchema.localToday();
+      const dow = TrackSchema.localNoon(today).getDay();   // 0 = Sunday
+      const monday = TrackCalendar.dayShift(today, -((dow + 6) % 7) + 7 * offset);
+      return Array.from({ length: 7 }, (_, i) => TrackCalendar.dayShift(monday, i));
+    }
+
+    function weekDayLabel(ds, withMonth) {
+      const d = TrackSchema.localNoon(ds);
+      return TrackCalendar.DOWS[d.getDay()] + ' ' + d.getDate() +
+        (withMonth ? ' ' + TrackCalendar.MONTHS[d.getMonth()].slice(0, 3) : '');
+    }
+
+    function weekRangeLabel(days) {
+      const a = TrackSchema.localNoon(days[0]), b = TrackSchema.localNoon(days[6]);
+      const mon = d => TrackCalendar.MONTHS[d.getMonth()].slice(0, 3);
+      return a.getDate() + (a.getMonth() === b.getMonth() ? '' : ' ' + mon(a)) +
+        (a.getFullYear() === b.getFullYear() ? '' : ' ' + a.getFullYear()) +
+        ' – ' + b.getDate() + ' ' + mon(b) + ' ' + b.getFullYear();
+    }
+
+    function weekShift(delta) {
+      weekOffset = delta === 0 ? 0 : weekOffset + delta;
+      renderWeek();
+    }
+
+    function renderWeek() {
+      const panel = document.getElementById('week-panel');
+      const body = document.getElementById('week-body');
+      const label = document.getElementById('week-label');
+      if (!panel || !body || !label) return;
+      const hide = () => { panel.hidden = true; body.innerHTML = ''; label.textContent = ''; };
+
+      try {
+        if (!window.TrackReview || !window.TrackNoteToSelf ||
+            (TrackStorage.dbBlocked && TrackStorage.dbBlocked())) return hide();
+        const db = getDB();
+        const slots = db.slots || [];
+        const slot = slots.filter(x => x.id === db.activeSlotId)[0] || slots[0];
+        if (!slot) return hide();
+
+        const today = TrackSchema.localToday();
+        const days = weekDays(weekOffset);
+        const w = TrackReview.week(slot, days, today);
+        if (!w) return hide();
+        panel.hidden = false;
+        label.textContent = weekRangeLabel(days);
+
+        const esc = TrackNoteToSelf.esc;
+        const mmName = (mm, id) => esc(mm ? (mm.name || 'Untitled') : (id == null ? 'No mind map' : 'mind map removed'));
+        const lv = n => n == null ? '–' : 'Lv ' + n;
+        const t = rep => rep == null ? '' : ' T' + (rep + 1);
+        const section = (key, title, rows) => rows.length
+          ? '<div class="week-section" data-week-section="' + key + '"><div class="week-section-label">' + title +
+            '</div>' + rows.join('') + '</div>' : '';
+        const row = (key, main, meta, cls) => '<div class="week-row' + (cls ? ' ' + cls : '') + '" data-week-row="' + esc(key) +
+          '"><span class="week-row-main">' + main + '</span>' + (meta ? '<span class="week-row-meta">' + meta + '</span>' : '') + '</div>';
+
+        const dayCells = w.days.map(d =>
+          '<div class="week-day' + (d.active ? ' is-active' : '') + (d.journal ? ' is-journal' : '') +
+          (d.day === today ? ' is-today' : '') + (d.future ? ' is-future' : '') + '" data-week-day="' + d.day + '"' +
+          ' title="' + esc(weekDayLabel(d.day, true) + (d.active ? ' · active' : '') + (d.journal ? ' · Journal written' : '')) + '">' +
+          // weekday and date on two lines, so seven cells fit a 320px phone
+          '<span class="week-day-name">' + esc(weekDayLabel(d.day, false)).replace(' ', '</span><span class="week-day-date">') + '</span>' +
+          '<span class="week-day-dot" aria-hidden="true">' + (d.active ? '●' : '○') + '</span>' +
+          '<span class="week-day-journal" aria-hidden="true">' + (d.journal ? '✎' : '') + '</span></div>').join('');
+
+        const stat = (key, n, what) => '<div class="week-stat" data-week-stat="' + key + '"><span class="week-stat-n">' + n +
+          '</span><span class="week-stat-what">' + what + '</span></div>';
+        const stats = [
+          stat('active', w.activeCount + '/7', 'active days'),
+          stat('journal', w.journalCount, w.journalCount === 1 ? 'Journal day' : 'Journal days'),
+          stat('kolbs', w.kolbs.length, w.kolbs.length === 1 ? 'Kolb' : 'Kolbs'),
+          stat('mg', w.mgChanged, w.mgChanged === 1 ? 'MG changed' : 'MGs changed'),
+          stat('levels', w.levelMoves.length, w.levelMoves.length === 1 ? 'level move' : 'level moves'),
+          stat('sir', w.sir.done.length, 'SIR done' + (w.sir.late ? ' (' + w.sir.late + ' late)' : '')),
+          stat('missed', w.sir.missed.length, 'SIR missed'),
+          stat('phases', w.phases.length, w.phases.length === 1 ? 'phase move' : 'phase moves')
+        ].join('');
+
+        const sections = [
+          section('kolbs', 'Kolbs', w.kolbs.map(k => row(k.id, mmName(k.mm, k.mmId) + ' · ' + lv(k.level),
+            esc(weekDayLabel(k.date, false)) + (k.mg ? ' · MG: ' + esc(k.mg.from || '(none)') + ' → ' + esc(k.mg.to) : '')))),
+          section('levels', 'Level moves', w.levelMoves.map(m => row(m.mmId, mmName(m.mm, m.mmId),
+            lv(m.from) + ' → ' + lv(m.to), m.from != null && m.to < m.from ? 'is-down' : ''))),
+          section('sir', 'SIR reviews',
+            w.sir.done.map(s => row('done-' + s.mmId + '-' + s.due, mmName(s.mm, s.mmId) + t(s.rep),
+              'done ' + esc(weekDayLabel(s.on, false)) + (s.late ? ' · late, due ' + esc(weekDayLabel(s.due, true)) : ''),
+              s.late ? 'is-late' : 'is-done'))
+            .concat(w.sir.missed.map(s => row('missed-' + s.mmId + '-' + s.due, mmName(s.mm, s.mmId) + t(s.rep),
+              'missed · due ' + esc(weekDayLabel(s.due, false)), 'is-missed')))),
+          section('phases', 'Phase moves', w.phases.map(p => row(p.mmId + '-' + p.date, mmName(p.mm, p.mmId),
+            esc(p.from) + ' → ' + esc(p.to) + ' · ' + esc(weekDayLabel(p.date, false))))),
+          section('milestones', 'Milestones', w.milestones.map(m => row(m.key,
+            esc(m.title) + (m.goal ? ' <span class="week-row-goal">' + esc(m.goal) + '</span>' : ''),
+            'ends ' + esc(weekDayLabel(m.endDate, true)) + (m.left ? ' · ' + esc(m.left) : '') +
+              (m.state === 'overdue' ? ' · late' : ''),
+            m.state === 'overdue' ? 'is-missed' : m.state === 'done' ? 'is-done' : '')))
+        ].join('');
+
+        body.innerHTML =
+          (weekOffset !== 0 ? '<button type="button" class="week-back" onclick="weekShift(0)">↺ Back to this week</button>' : '') +
+          '<div class="week-days" aria-label="Days: ● active, ✎ Journal written">' + dayCells + '</div>' +
+          '<div class="week-stats">' + stats + '</div>' +
+          (sections || '<p class="week-empty">Nothing recorded in this week.</p>');
+      } catch (e) {
+        hide();
+      }
+    }
+
+    /* ── Safety copies ────────────────────────────────────────────────────
+       The list of the daily copies scripts/safety-copies.js keeps in
+       IndexedDB, drawn only while the <details> is open. Download hands over
+       the copy's exact bytes and changes nothing; Restore is TrackCopies.restore,
+       which asks first, keeps what is here now as a "before restore" copy, and
+       writes through TrackStorage.saveDB — then this page reloads, so every
+       open part of it (the notes widget too) starts from the restored data. */
+    function copyLabel(c) {
+      let out = weekDayLabel(c.day, true) + ' ' + c.day.slice(0, 4);
+      if (c.kind === 'before-restore') {
+        const at = new Date(c.savedAt);
+        out += ', before restore at ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0');
+      }
+      return out;
+    }
+
+    function copiesStatus(text) {
+      const el = document.getElementById('copies-status');
+      if (!el) return;
+      el.textContent = text || '';
+      el.hidden = !text;
+    }
+
+    function renderCopies() {
+      const list = document.getElementById('copies-list');
+      if (!list) return;
+      if (!window.TrackCopies) { list.innerHTML = '<p class="copies-empty">Safety copies could not load.</p>'; return; }
+      TrackCopies.list().then(rows => {
+        const esc = TrackNoteToSelf.esc;
+        if (!rows.length) {
+          list.innerHTML = '<p class="copies-empty" data-copies-empty="1">No copy yet. The first is taken a few seconds ' +
+            'after Track opens, once there is data to copy.</p>';
+          return;
+        }
+        list.innerHTML = rows.map(c => {
+          const s = c.summary || {};
+          const meta = [
+            (s.workspaces || 0) + (s.workspaces === 1 ? ' workspace' : ' workspaces'),
+            (s.mindMaps || 0) + ' MM', (s.kolbs || 0) + ' K', (s.pages || 0) + (s.pages === 1 ? ' page' : ' pages'),
+            Math.max(1, Math.round((c.bytes || 0) / 1024)) + ' KB'
+          ].join(' · ');
+          return '<div class="copy-row' + (c.kind === 'before-restore' ? ' is-before' : '') + '" data-copy-id="' + esc(c.id) + '">' +
+            '<div class="copy-info"><span class="copy-day">' + esc(copyLabel(c)) + '</span>' +
+            '<span class="copy-meta">' + esc(meta) + '</span>' +
+            ((s.names || []).length ? '<span class="copy-names">' + esc(s.names.join(', ')) + '</span>' : '') + '</div>' +
+            '<div class="copy-actions">' +
+            '<button type="button" class="slot-export-btn" data-copy-download aria-label="Download the copy from ' + esc(copyLabel(c)) + '">Download</button>' +
+            '<button type="button" class="copy-restore-btn" data-copy-restore aria-label="Restore the copy from ' + esc(copyLabel(c)) + '">Restore</button>' +
+            '</div></div>';
+        }).join('');
+      }).catch(() => { list.innerHTML = '<p class="copies-empty">Safety copies are not available in this browser.</p>'; });
+    }
+
+    document.addEventListener('click', e => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-copy-download], [data-copy-restore]') : null;
+      if (!btn || !window.TrackCopies) return;
+      const rowEl = btn.closest('[data-copy-id]');
+      if (!rowEl) return;
+      const id = rowEl.getAttribute('data-copy-id');
+      const name = rowEl.querySelector('.copy-day') ? rowEl.querySelector('.copy-day').textContent : '';
+      copiesStatus('');
+      if (btn.hasAttribute('data-copy-download')) {
+        TrackCopies.download(id).then(ok => { if (!ok) copiesStatus('That copy could not be read.'); });
+        return;
+      }
+      btn.disabled = true;
+      TrackCopies.restore(id, name).then(res => {
+        if (res.ok) { window.location.reload(); return; }
+        btn.disabled = false;
+        if (!res.cancelled) copiesStatus(res.why);
+      });
+    });
+
     function renderSlots() {
       const db = getDB();
       const slots = db.slots || [];
@@ -325,6 +571,7 @@
         container.appendChild(el);
         renderCalendar();
         renderRings();
+        renderWeek();
         renderQuests();
         return;
       }
@@ -426,6 +673,7 @@
 
       renderCalendar();
       renderRings();
+      renderWeek();
       renderQuests();
     }
 
@@ -1207,16 +1455,18 @@
        renderCalendar re-reads storage itself, so this is one render, and it
        touches nothing stored. */
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') renderCalendar();
+      if (document.visibilityState !== 'visible') return;
+      renderCalendar();
+      // "This week" moves on a Monday, and its missed reviews on any midnight.
+      renderWeek();
     });
 
     renderSlots();
   </script>
-  <script src="scripts/notes-core.js?v=4"></script>
   <script src="scripts/journey-core.js?v=2"></script>
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=8"></script>
-  <script src="scripts/note-to-self.js?v=4"></script>
-  <script src="scripts/search.js?v=4"></script>
+  <script src="scripts/note-to-self.js?v=6"></script>
+  <script src="scripts/search.js?v=5"></script>
 </body>
 </html>

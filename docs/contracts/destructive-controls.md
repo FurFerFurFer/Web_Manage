@@ -70,3 +70,15 @@ In the sync conflict banner, **Keep this device — push now** asks for native c
 before releasing the upload hold. Both the banner and the confirmation show the device’s
 last confirmed cloud sync (`track_db_ts`) and the cloud version’s saved time. A missing or
 invalid timestamp displays as **Unknown**. Cancel keeps the banner open and uploads on hold.
+
+**Restore a safety copy** (Home, `scripts/safety-copies.js`, 2026-11-30) replaces every workspace
+on the device, so it asks through `window.confirm` — **in the handler**, `TrackCopies.restore`,
+because every path through it is destructive and Home's button is only one caller. It asks
+**after** its no-op guards: while the stored data is unreadable (`TrackStorage.dbBlocked()`) it
+refuses without a prompt, and a copy that is gone, unreadable or fails `validateDatabase` is
+refused before asking too. Nothing is written before the answer. On OK it first stores what is
+there now as a *before restore* copy and restores nothing if that fails, then writes through
+`TrackStorage.saveDB`. The browser case presses Cancel and asserts `track_db` byte-identical and
+no copy added; a doctored copy that saves before asking fails it. **Download** and the daily
+copy itself delete nothing in `track_db` and do not ask. Pruning old copies (the fifteenth daily,
+the fourth *before restore*) deletes only copies, never data, and does not ask either.

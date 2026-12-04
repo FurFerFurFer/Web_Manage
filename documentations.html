@@ -8,8 +8,9 @@
   <link rel="apple-touch-icon" href="assets/icons/documentations-180.png?v=1">
   <script src="scripts/theme.js?v=1"></script>
   <script src="scripts/viewport.js?v=2"></script>
-  <script src="scripts/storage-guard.js?v=2"></script>
+  <script src="scripts/storage-guard.js?v=3"></script>
   <script src="scripts/schema.js?v=12"></script>
+  <script src="scripts/safety-copies.js?v=1"></script>
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/milestone-core.js?v=4"></script>
   <script src="scripts/kolb-core.js?v=1"></script>
@@ -18,16 +19,19 @@
   <script src="scripts/calendar-core.js?v=15"></script>
   <script src="scripts/doc-table-core.js?v=4"></script>
   <script src="scripts/schedule-paste-core.js?v=2"></script>
-  <script src="scripts/note-to-self-core.js?v=3"></script>
+  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/page-nav.js?v=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="scripts/firebase-sync.js?v=3"></script>
-  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-  <script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
-  <link rel="stylesheet" href="styles/styles.css?v=31">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <!-- The page's JSX below runs from a compiled copy kept in IndexedDB; Babel is
+       fetched only when the page has changed since that copy was made. -->
+  <script src="scripts/jsx-cache.js?v=1" data-jsx="documentations"></script>
+  <link rel="stylesheet" href="styles/styles.css?v=32">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>
     tailwind.config = {
       theme: { extend: { colors: { gray: { 950: '#0e1210' } } } }
@@ -37,7 +41,7 @@
 <body class="app-page docs-page">
   <div id="root"></div>
 
-  <script type="text/babel">
+  <script type="text/x-track-jsx">
     const { useState, useEffect, useRef, useMemo } = React;
 
     // ── unified DB helpers (same contract as progress.html) ──────────────────
@@ -3851,6 +3855,29 @@
         setSidebarFull(false); setArmedRowId(null);
       }
 
+      // A link to this page followed IN PLACE from Note to self or Universal
+      // Search (page-nav.js; the user's 2026-12-04 request: "when I'm already
+      // on the page … just take me there not reload again"). The address is
+      // read by the same _deepLink* helpers a fresh load uses, and shown by
+      // the page's own openGoal / openPage: ?goal= that goal in Projects,
+      // ?page= that page in whichever tab it belongs to, neither the Events
+      // tab. An id naming nothing falls through, as it does at load.
+      useEffect(() => {
+        if (!window.TrackPageNav) return;
+        return window.TrackPageNav.handle(() => {
+          if (!slotReady) return false;
+          const sel = _deepLinkProjSel();
+          const pageId = _deepLinkPageId();
+          if (sel && sel.kind === 'goal') openGoal(sel.id);
+          else if (pageId) openPage(pageId, _readP('docPages', []));
+          else setDocTab('events');
+          // On a phone the sidebar can fill the screen; what the link names
+          // is behind it. openGoal and selectProjectPage close it the same way.
+          setSidebarFull(false); setArmedRowId(null);
+          return true;
+        });
+      }, [slotReady]);
+
       // ── page mutations ──
       const touch = p => ({...p, updatedAt: Date.now()});
       const patchPage = (id, patch) => setDocPages(prev => prev.map(p => p.id===id ? touch({...p, ...patch}) : p));
@@ -4857,7 +4884,7 @@
   <script src="scripts/journey-core.js?v=2"></script>
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=8"></script>
-  <script src="scripts/note-to-self.js?v=4"></script>
-  <script src="scripts/search.js?v=4"></script>
+  <script src="scripts/note-to-self.js?v=6"></script>
+  <script src="scripts/search.js?v=5"></script>
 </body>
 </html>

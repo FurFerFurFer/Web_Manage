@@ -167,6 +167,34 @@ to a past one. Each cost this project real time at least once.
   the failure shows expected and actual as the same text. Copy the value in with
   `JSON.parse(JSON.stringify(…))`. The offline suites load the modules with
   `runInThisContext` for the same reason.
+- **IndexedDB survives `fresh`.** `clearStorage` empties `localStorage` only, so the
+  compiled-page cache (`track_jsx_cache`) and the safety copies (`track_safety_copies`) carry
+  over from case to case and from run to run. A case about either deletes its own database
+  first (`indexedDB.deleteDatabase`). That delete waits on every open connection, which is why
+  `safety-copies.js` closes on `versionchange`. The cache needs no clearing for a doctored
+  tree: it is keyed by a hash of the page's source, so a doctored page compiles afresh, and the
+  first case to open a changed page pays the compile (seconds on the Schedule).
+- **A day other than today is a moved clock, never a stub.** `open(file, {clock})` overrides
+  the zone and `Date` before the page's first script, survives a reload, and drives the real
+  code down its real path. The safety-copy cases take "today", "tomorrow with the same data" and
+  "the day after with new data" that way (2026-11-30).
+- **Chrome 157 resolves `var()` in an SVG presentation attribute** (checked 2026-11-30:
+  `fill="var(--x)"` and `stroke="var(--x)"` both paint). A colour assertion therefore cannot tell
+  `style={{fill}}` from `fill=` here; a doctored chart using `fill=` passed. The rule in
+  `docs/contracts/appearance.md` stands, but this suite no longer enforces it.
+- **"It did not reload" is asserted with a marker on `window`**, set before the click and read
+  after (2026-12-04, `tests/page-nav-browser.test.js`). The address, the view and even the
+  closed panel all look the same after a fast reload, so a case checking only those passes on
+  the old code. And click on the next task (`setTimeout(… click …, 0)`), so the `evaluate`
+  returns before a reload — the failure — tears its context down. Two more traps from the
+  same file: Home's `html { scroll-behavior: smooth }` means a scroll is still travelling
+  when read at once, so wait for the position with `waitFor`; and a page can deliberately
+  mark no tab current (Storages while a storage is open, `!current && view===v`), so check a
+  fresh load's behaviour before asserting a tab bar.
+- **A run that crosses local midnight is void.** `TODAY` is fixed when `browser.test.js` loads,
+  and a page opened after midnight computes the next day. Start a long run so it ends before
+  00:00 or begins after it; a short narrowed run near midnight should be checked against the
+  clock before and after.
 
 ### This machine
 
@@ -180,8 +208,9 @@ to a past one. Each cost this project real time at least once.
   section are the **contention signature** — it is the suite's heaviest section, mounting
   five pages six times over. **A different pair failing each run is contention; the same case
   failing twice is not**, and deserves a one-variable control.
-- Every page pulls React, ReactDOM, Babel, Tailwind and Firebase from CDNs at mount, so
-  **any** case can fail on a network blip and land on a plausible-looking assertion. Read the
+- Every page pulls React, ReactDOM, Tailwind and Firebase from CDNs at mount (Babel too, on the
+  first open after a page changed), so **any** case can fail on a network blip and land on a
+  plausible-looking assertion. Read the
   `realErrors` payload before believing a regression.
 - **Another session may commit mid-task**, sweeping your work into its commit. A `git diff`
   missing an edit you know you made usually means that, not that it vanished — confirm with
@@ -289,6 +318,21 @@ On November 27 the combined local-date, pin, autosave and sync changes passed al
 41 suites in about 61 minutes, including 685 main browser cases, four synthetic
 Firebase conflict cases and 18 search cases. The source-dump core had 48 cases
 and the FILES core had 57.
+
+On December 1 (00:00–00:16, on battery with no suspend in the journal, from a frozen copy that
+matched the tree before and after) the compiled-page cache, pinned CDNs, safety copies, the SIR
+section, the level chart and This week passed all 42 suites in **16 minutes**, including 694
+main browser cases, four Firebase conflict cases and 18 search cases; `review-core` had 11 and
+`note-to-self-core` 32. That is a quarter to three quarters off the 21–61 minutes before. The
+likely reason is that each mount now runs the stored compiled page instead of compiling it, and
+the browser suite mounts pages hundreds of times — a likely reason, from one run, not a
+measured split.
+
+On December 4 (16:32–16:48, on the charger with no suspend in the journal, the tree's source
+md5-identical before and after) search's Kolb/MG tree change and same-page links in place passed
+all **43 suites** in **16 minutes** again: 694 main browser cases, 4 Firebase conflict cases,
+18 search cases and the new `page-nav-browser` (9); `search-core` had 22. The second run at that
+speed, so the compiled-page cache's effect on run time is now two runs, not one.
 
 The paragraph `AGENTS.md` carried until 2026-11-10, verbatim. `AGENTS.md` now keeps only
 the totals; append later timings here.

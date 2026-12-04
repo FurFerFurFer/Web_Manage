@@ -8,27 +8,32 @@
   <link rel="apple-touch-icon" href="assets/icons/progress-180.png?v=1">
   <script src="scripts/theme.js?v=1"></script>
   <script src="scripts/viewport.js?v=2"></script>
-  <script src="scripts/storage-guard.js?v=2"></script>
+  <script src="scripts/storage-guard.js?v=3"></script>
   <script src="scripts/schema.js?v=12"></script>
+  <script src="scripts/safety-copies.js?v=1"></script>
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/milestone-core.js?v=4"></script>
   <script src="scripts/kolb-core.js?v=1"></script>
+  <script src="scripts/review-core.js?v=1"></script>
   <script src="scripts/goal-core.js?v=1"></script>
   <script src="scripts/project-core.js?v=2"></script>
   <script src="scripts/strat-core.js?v=2"></script>
   <!-- Note to self and local-day arithmetic use calendar-core.js. The Schedule
        still has its own note, deadline, block and timetable predicates. -->
   <script src="scripts/calendar-core.js?v=15"></script>
-  <script src="scripts/note-to-self-core.js?v=3"></script>
+  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/page-nav.js?v=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="scripts/firebase-sync.js?v=3"></script>
-  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-  <script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
-  <link rel="stylesheet" href="styles/styles.css?v=31">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <!-- The page's JSX below runs from a compiled copy kept in IndexedDB; Babel is
+       fetched only when the page has changed since that copy was made. -->
+  <script src="scripts/jsx-cache.js?v=1" data-jsx="progress"></script>
+  <link rel="stylesheet" href="styles/styles.css?v=32">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>
     tailwind.config = {
       theme: { extend: { colors: { gray: { 950: '#0e1210' } } } }
@@ -38,7 +43,7 @@
 <body class="app-page progress-page">
   <div id="root"></div>
 
-  <script type="text/babel">
+  <script type="text/x-track-jsx">
     const { useState, useEffect, useRef, useMemo } = React;
     // The legacy deadline migration formats days before the page mounts.
     const toDateStr = TrackSchema.localToday;
@@ -5315,6 +5320,66 @@
       );
     }
 
+    // ── LevelChart ────────────────────────────────────────────────────────────
+    /* A Procedural mind map's MG level over time (the user's 2026-11-30 "6"):
+       a dot per Kolb's level, the four stages of competence as bands, and a ◆
+       for each milestone's required level at its end day. History only — no
+       forecast, no pace line (declined 2026-10-08). A Kolb with no level is a
+       tick on the axis and breaks the line. What is drawn, and where, is
+       TrackReview.levelChart's; this only paints it.
+
+       Colour is CHROME, so every paint is an ACCENT var() passed through
+       `style` — Chrome drops var() in an SVG presentation attribute
+       (docs/contracts/appearance.md). Nothing here writes anything. */
+    function LevelChart({ mmId, kolbs, rep, mms, today }) {
+      const g = useMemo(() => TrackReview.levelChart(
+        TrackReview.levelHistory(kolbs, mmId),
+        TrackReview.levelWaypoints(rep, mms, mmId), today), [kolbs, rep, mms, mmId, today]);
+      if (!g) return null;
+      const { plot } = g;
+      const markTone = m => m.done ? ACCENT.done : m.late ? ACCENT.danger : ACCENT.pending;
+      return (
+        <figure className="mt-3" style={{ maxWidth: 480 }} data-level-chart={mmId}>
+          <svg viewBox={`0 0 ${g.width} ${g.height}`} className="w-full h-auto block" role="img"
+            aria-label={`Level over time: ${g.dots.map(d => `Lv ${d.level} on ${d.date}`).join(', ')}`}>
+            {g.bands.map(b => (
+              <g key={b.label}>
+                {b.shade && <rect x={plot.left} y={b.y} width={plot.right - plot.left} height={b.h}
+                  style={{ fill: ACCENT.track, opacity: 0.55 }} />}
+                <text x={plot.left - 4} y={b.y + b.h / 2 + 4} textAnchor="end" fontSize="11"
+                  style={{ fill: ACCENT.muted }}>{b.label === 'before the stages' ? '1' : b.label}</text>
+              </g>
+            ))}
+            <line x1={plot.left} y1={plot.bottom} x2={plot.right} y2={plot.bottom} style={{ stroke: ACCENT.empty }} />
+            {g.ticks.map(t => (
+              <g key={t.day}>
+                <line x1={t.x} y1={plot.bottom} x2={t.x} y2={plot.bottom + 3} style={{ stroke: ACCENT.empty }} />
+                <text x={t.x} y={plot.bottom + 15} fontSize="11" textAnchor="middle" style={{ fill: ACCENT.muted }}>{t.label}</text>
+              </g>
+            ))}
+            {g.lines.map((l, i) => (
+              <line key={'l' + i} data-level-line="" x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth="1.5" style={{ stroke: ACCENT.progress }} />
+            ))}
+            {g.gaps.map((p, i) => (
+              <line key={'g' + i} data-level-gap={p.date} x1={p.x} y1={plot.bottom - 4} x2={p.x} y2={plot.bottom}
+                strokeWidth="1.5" style={{ stroke: ACCENT.muted }}><title>{`Kolb on ${p.date} — no level`}</title></line>
+            ))}
+            {g.dots.map((d, i) => (
+              <circle key={'d' + i} data-level-dot={d.level} cx={d.x} cy={d.y} r="3.5" style={{ fill: ACCENT.progress }}>
+                <title>{`Lv ${d.level} · ${d.date}`}</title>
+              </circle>
+            ))}
+            {g.marks.map(m => (
+              <path key={m.key} data-level-mark={m.level} d={`M${m.x} ${m.y - 6}L${m.x + 6} ${m.y}L${m.x} ${m.y + 6}L${m.x - 6} ${m.y}Z`}
+                style={{ fill: markTone(m) }}>
+                <title>{`${m.title} needs Lv ${m.level}${m.undated ? ' (no dates)' : ` by ${m.endDate}`}`}</title>
+              </path>
+            ))}
+          </svg>
+        </figure>
+      );
+    }
+
     // ── MGPanel ───────────────────────────────────────────────────────────────
 
     function MGPanel({ mms, mgChanges, mgSchedule, setMgSchedule, kolbs, goals, sirDoneMap }) {
@@ -5328,10 +5393,12 @@
       // Schedule's ● Learn panel shows, from the same one rule
       // (TrackMilestone.unreachedOn: the milestone covering the date, or one
       // already overdue, from today on; a past date highlights nothing).
-      const below = useMemo(() => {
-        const rep = TrackMilestone.report(goals || [], mms || [], sirDoneMap || {}, today);
-        return TrackMilestone.unreachedOn(rep, mms || [], selDate, today).filter(r => r.procedural);
-      }, [goals, mms, sirDoneMap, selDate, today]);
+      const rep = useMemo(
+        () => TrackMilestone.report(goals || [], mms || [], sirDoneMap || {}, today),
+        [goals, mms, sirDoneMap, today]);
+      const below = useMemo(
+        () => TrackMilestone.unreachedOn(rep, mms || [], selDate, today).filter(r => r.procedural),
+        [rep, mms, selDate, today]);
       const belowAt = new Map(below.map((r, i) => [r.mmId, { r, i }]));
 
       const latestChange = Object.fromEntries(
@@ -5434,6 +5501,8 @@
                       {active ? '✓ scheduled' : '+ schedule'}
                     </button>
                   </div>
+                  {/* under the row, at the card's width: beside the button it was unreadable on a phone */}
+                  <LevelChart mmId={mm.id} kolbs={kolbs} rep={rep} mms={mms} today={today} />
                 </div>
               );
             })}
@@ -5450,7 +5519,7 @@
        into Milestones), so it is a view of the panel, not a component of its
        own. App renders the two tabs from one element, which is what keeps this
        instance — and its timeline node — alive across the switch. */
-    function SchedulePanel({ view, goals, setGoals, saActions, setSaActions, saEntries, setSaEntries, mms, mmEntries, setMmEntries, sessions, mgChanges, mgSchedule, setMgSchedule, sourceDumps, selectedMilestone, calendarNotes, setCalendarNotes, deadlines, setDeadlines, docPages, refSchedules, setRefSchedules, initialDate, initialDeadlineId, onOpenMilestone }) {
+    function SchedulePanel({ view, goals, setGoals, saActions, setSaActions, saEntries, setSaEntries, mms, mmEntries, setMmEntries, sessions, mgChanges, mgSchedule, setMgSchedule, sourceDumps, selectedMilestone, calendarNotes, setCalendarNotes, deadlines, setDeadlines, docPages, refSchedules, setRefSchedules, initialDate, initialDeadlineId, linkSeq, onOpenMilestone }) {
       const START_HOUR  = 0;
       const END_HOUR    = 24;
       const TIME_COL_W  = 56;
@@ -5624,6 +5693,25 @@
          user had just chosen by hand, which is the opposite of helpful. */
       const [timelineMode,  setTimelineMode]  = useState(() => (linkedDay || phoneNow()) ? 'day' : 'week');
       const [dayFocusDate,  setDayFocusDate]  = useState(() => new Date(linkedDay || today));
+
+      // A link to this page followed IN PLACE (page-nav.js, `linkSeq` from
+      // App): the day and the deadline it names, as the lazy initializers
+      // above take them from a fresh load — the day in DAY mode, and the
+      // popup open on that deadline or shut. A link naming no day leaves the
+      // day as it is. The link the panel mounted with is skipped: the
+      // initializers already took it.
+      const linkSeqRef = useRef(linkSeq);
+      useEffect(() => {
+        if (linkSeqRef.current === linkSeq) return;
+        linkSeqRef.current = linkSeq;
+        if (linkedDay) {
+          setAnchor(new Date(linkedDay));
+          setTimelineMode('day');
+          setDayFocusDate(new Date(linkedDay));
+        }
+        if (initialDeadlineId && (deadlines || []).some(d => d.id === initialDeadlineId)) openDlPopup(initialDeadlineId);
+        else setDlPopup(null);
+      }, [linkSeq]);
 
       /* Which half of the day-mode 65/35 split a phone is showing. Desktop
          renders both and ignores this. */
@@ -11370,16 +11458,9 @@
       );
     }
 
-    function computeLinActiveDays(linChanges) {
-      const days = new Set();
-      linChanges.forEach(lc => {
-        // A revert is not progress, and neither is the S1 reset a new Kolb
-        // gives a Procedural MM (`kolbReset`): both are logged, neither counts.
-        if ((lc.items || []).some(it => it.change?.type !== 'stageRevert' && it.change?.type !== 'kolbReset'))
-          days.add(lc.date);
-      });
-      return days;
-    }
+    // What counts as an active day is review-core.js's (TrackReview.activeDays):
+    // Home's "This week" row reads the same rule, so the two cannot disagree.
+    function computeLinActiveDays(linChanges) { return TrackReview.activeDays(linChanges); }
 
     function calcStreak(activeDays, todayStr) {
       const prev = d => TrackCalendar.dayShift(d, -1);
@@ -11836,18 +11917,40 @@
 
       // ?date=YYYY-MM-DD#schedule — deep link from the universal calendar on index.html.
       // The date rides in the query string, not the hash, so hash parsing above stays intact.
-      const initialScheduleDate = useMemo(() => {
-        const v = new URLSearchParams(window.location.search).get('date');
-        return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null;
-      }, []);
-
+      //
       // &dl=<id> rides alongside it. The universal calendar's deadline chips
       // link to the deadline they name, not merely to its day, so the caution
       // "!" a user clicks on Home opens the same popup it opens here. The id is
       // only ever compared for equality against a stored one below — a stale or
       // hand-typed link matches nothing and opens nothing.
-      const initialDeadlineId = useMemo(
-        () => new URLSearchParams(window.location.search).get('dl') || null, []);
+      //
+      // Both are read from the address at load, and again for a link to this
+      // page followed IN PLACE from Note to self or Universal Search
+      // (page-nav.js; the user's 2026-12-04 request: "when I'm already on the
+      // page … just take me there not reload again"). `n` counts those links,
+      // so SchedulePanel can tell a new one from a re-render.
+      function readScheduleLink(search, n) {
+        const q = new URLSearchParams(search);
+        const v = q.get('date');
+        return { date: /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null, dl: q.get('dl') || null, n };
+      }
+      const [scheduleLink, setScheduleLink] = useState(() => readScheduleLink(window.location.search, 0));
+      const initialScheduleDate = scheduleLink.date;
+      const initialDeadlineId = scheduleLink.dl;
+
+      // The in-place handler: the view the #hash names, by the tab bar's own
+      // openView, and the day and deadline above. `?goal=` is read once, at
+      // load, by the hidden goal tree, so a link carrying it says no and the
+      // page loads at that address, as it always did.
+      useEffect(() => {
+        if (!window.TrackPageNav) return;
+        return window.TrackPageNav.handle(url => {
+          if (new URLSearchParams(url.search).has('goal')) return false;
+          openView(resolveView(url.hash.slice(1)));
+          setScheduleLink(prev => readScheduleLink(url.search, prev.n + 1));
+          return true;
+        });
+      }, []);
 
       useEffect(() => { if (loadedSlotId) _writeP('goals',         goals,         loadedSlotId); }, [goals, loadedSlotId]);
       useEffect(() => { if (loadedSlotId) _writeP('saActions',     saActions,     loadedSlotId); }, [saActions, loadedSlotId]);
@@ -12083,6 +12186,7 @@
                 refSchedules={refSchedules} setRefSchedules={setRefSchedules}
                 initialDate={initialScheduleDate}
                 initialDeadlineId={initialDeadlineId}
+                linkSeq={scheduleLink.n}
                 onOpenMilestone={openMilestone}
               />
             </div>
@@ -12154,7 +12258,7 @@
   <script src="scripts/journey-core.js?v=2"></script>
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=8"></script>
-  <script src="scripts/note-to-self.js?v=4"></script>
-  <script src="scripts/search.js?v=4"></script>
+  <script src="scripts/note-to-self.js?v=6"></script>
+  <script src="scripts/search.js?v=5"></script>
 </body>
 </html>

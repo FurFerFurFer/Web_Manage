@@ -1,7 +1,8 @@
 # Contract: Universal Search
 
 **Mandatory rules, with the same authority as `AGENTS.md`.** Read this file before changing
-`scripts/search.js`, `scripts/search-core.js`, `scripts/search-view.js`, the `#tsr-btn` /
+`scripts/search.js`, `scripts/search-core.js`, `scripts/search-view.js`, `scripts/page-nav.js`,
+a page's in-place link handler (see "Same-page links"), the `#tsr-btn` /
 `#tsr` styles, anything that changes what an entry's link opens on another page (a page's
 `?mm=`, `?dump=`, `?goal=`, `?page=`, `?date=`, `&dl=`, `?storage=`, `?file=` or `#view`), or a
 page's tab bar (`progress.html`'s `TABS`, `sir-ks02.html`'s and `true-storage.html`'s `VIEWS`, a
@@ -58,6 +59,12 @@ It adds **no slot field and no browser key**.
      click. Its details show its whole tree, opened out to the last leaf. A click on a name in
      that tree moves the SEARCH (`navTrail`): into it when it holds something, or to the folder
      it is in with it chosen when it is a leaf. Never to a page.
+     **A Kolb or MG change is drawn only under the mind map the tree is OF** — the one chosen,
+     or the folder you are in — never under the mind maps below it (`OWN_ONLY` in
+     `treeHtml`; the user, 2026-12-01: "Don't need this on overall of MM — I need it only
+     appear on clicking a MM"). Such a lower mind map still counts what it holds, so a click
+     on it goes into it, where its Kolbs and MG changes are listed. Search, KOLB, MG →
+     TIMELINE and the notes widget's Kolbs still find and list every one.
    - **While a query is typed**, a hit with something inside is entered on a click, whatever
      its kind ("the search still works normally").
 
@@ -104,13 +111,15 @@ It adds **no slot field and no browser key**.
     block, `documentations.html?goal=<owner>` for a goal, task or milestone,
     `documentations.html?page=<id>`, `progress.html?date=<day>#schedule`, the deadline popup's
     `progress.html?date=<due>&dl=<id>#schedule`, `progress.html#actions`,
-    `true-storage.html?storage=<id>`, `true-storage.html?file=<id>#files`. A page that changes
+    `true-storage.html?storage=<id>`, `true-storage.html?file=<id>#files`, and Home's three
+    sections `index.html#home-workspaces`, `#home-calendar` and `#home-quest` (ids on Home's
+    `<section>`s, added 2026-12-04 so a Go → can scroll to one; the offline drift guard checks
+    each id is on the page). A page that changes
     what one of those reads changes `search-core.js` in the same edit. **Notes and Journal days
     have no page** — they live in the notes widget — so they have no Go →, and the details
     say where they are.
-11. **A Go → to the page it is on reloads there** (the pages read `?…` and `#view` once, at
-    mount): same path and same search → set the address, then `location.reload()`. Note to
-    self's rule, for the same reason.
+11. **A Go → to the page it is on moves that page IN PLACE, without a reload** — see
+    "Same-page links" below. Note to self's links follow the same rules.
 12. **Escape** listens on `window` and skips an event already handled; on a phone it first goes
     back from the details to the list. `/` never opens search while the focus is in a field.
 13. **An edit in another tab reaches an open panel**: a `storage` event for `track_db` rebuilds
@@ -155,3 +164,37 @@ It adds **no slot field and no browser key**.
 
 PDF and image contents, Kolb drafts, other workspaces. See NOTES, "Universal
 Search: found along the way, and left out".
+
+## Same-page links
+
+Added 2026-12-04, the user's request: "in both upper tab and search when I'm already on the
+page of web and click on things in the same page can you just take me there not reload
+again". The "upper tab" is Note to self's `⌄`. Until then a same-path link reloaded the page,
+because every page read its `?…` and `#view` once, at mount.
+
+- **One mechanism: `scripts/page-nav.js`** (`window.TrackPageNav`), loaded in the `<head>` of
+  all five pages beside `note-to-self-core.js`. `go(href)` loads another page as always; for
+  THIS page (same path, any `?…` / `#…`) it replaces the address and hands the URL to the
+  page's handler. `handle(fn)` registers one; `fn(url)` returns `true` when it showed what the
+  link names. No handler, a `false`, or a throw → `location.reload()` at the new address,
+  which is exactly the old behaviour, so nothing is ever less reachable than before.
+- **The address is replaced, never pushed.** The pages do not put their own tab clicks in the
+  history either; Back still leaves to the page you came from. In-page Back history would be
+  a new design (NOTES Proposal 24).
+- **A handler shows what a fresh load at that address shows, through the page's own steps**:
+  the Schedule's `openView(resolveView(hash))` and its `?date=` / `&dl=` as App state
+  (`scheduleLink`, with a counter `n` that SchedulePanel's `linkSeq` effect applies — DAY mode
+  on that day, the popup open on that deadline or shut); the Knowledge Record's `goToView`
+  then `openDumpLink` / `openMmLink` (the same two functions its load-time effects call);
+  Documentations' `_deepLink*` helpers then `openGoal` / `openPage`; Storages' `goToView` then
+  `openAddressLinks` (the same function its mount effect calls); Home scrolls to the section
+  id its hash names, else the top. **One definition per rule**: a page reads each `?…` key in
+  ONE function, shared by its load path and its handler.
+- **A handler says no** before its page has loaded its slot, and the Schedule says no to any
+  `?goal=` (the hidden goal tree reads it once, at load) — both reload.
+- **A link naming no day leaves the Schedule's day alone**, and a hash-only Knowledge Record
+  or Storages link puts the open mind map or storage down, because their tab bars' own
+  `goToView` does.
+- **A READER.** Nothing is written; `tests/page-nav-browser.test.js` asserts `track_db` and the
+  key set byte-identical, and every case asserts no reload with a marker on `window` — a check
+  of the address alone would pass a reload too.

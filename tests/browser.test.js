@@ -237,6 +237,475 @@ test('browser suites', skipUnlessChrome, async t => {
     }
   });
 
+  /* ── speed: the compiled-page cache, and pinned CDN versions (2026-11-30) ──
+     scripts/jsx-cache.js runs a page's JSX from a compiled copy in IndexedDB
+     and fetches Babel only when the page changed since that copy. The cache
+     survives `fresh` (clearStorage clears localStorage alone), so by the time
+     these run most pages have been opened and stored already. */
+  const JSX_PAGES = ['progress.html', 'sir-ks02.html', 'documentations.html', 'true-storage.html'];
+  const JSX_STATE = function () {
+    return {
+      babelFetched: performance.getEntriesByType('resource').some(function (e) { return /babel/i.test(e.name); }),
+      babelTag: !!document.querySelector('script[src*="babel"]'),
+      source: window.TrackJsx ? window.TrackJsx.status.source : 'no loader',
+      filled: !!document.getElementById('root') && document.getElementById('root').children.length > 0
+    };
+  };
+  const PUT_JSX_RECORD = function (name, rec) {
+    return new Promise(function (resolve, reject) {
+      var req = indexedDB.open('track_jsx_cache', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('pages'); };
+      req.onerror = function () { reject(req.error); };
+      req.onsuccess = function () {
+        var tx = req.result.transaction('pages', 'readwrite');
+        tx.objectStore('pages').put(rec, name);
+        tx.oncomplete = function () { req.result.close(); resolve(true); };
+        tx.onerror = function () { reject(tx.error); };
+      };
+    });
+  };
+  const GET_JSX_RECORD = function (name) {
+    return new Promise(function (resolve) {
+      var req = indexedDB.open('track_jsx_cache', 1);
+      req.onsuccess = function () {
+        var g = req.result.transaction('pages', 'readonly').objectStore('pages').get(name);
+        g.onsuccess = function () { var r = g.result; req.result.close();
+          resolve(r ? { hash: r.hash, recipe: r.recipe, len: r.code.length } : null); };
+      };
+    });
+  };
+
+  await t.test('speed: a page opened again runs its stored compiled copy and never fetches Babel', async () => {
+    for (const file of JSX_PAGES) {
+      const first = await open(file, { db: seedDb() });
+      await first.waitFor(function () {
+        var j = window.TrackJsx; return !!j && (j.status.stored === true || j.status.source === 'cache');
+      }, { message: file + ' compiled and stored, or already cached' });
+      await first.close();
+
+      const page = await open(file, { db: seedDb(), fresh: false });
+      await page.waitFor(function () { var r = document.getElementById('root'); return !!r && r.children.length > 0; },
+        { message: file + ' mounting from the cache' });
+      const s = await page.evaluate(JSX_STATE);
+      assert.equal(s.babelFetched, false, file + ': Babel was not fetched on the second open');
+      assert.equal(s.babelTag, false, file + ': no Babel script was added');
+      assert.equal(s.source, 'cache', file + ': the page ran its stored copy');
+      assert.deepEqual(realErrors(page), [], file + ' ran from the cache with no page error');
+      await page.close();
+    }
+  });
+
+  await t.test('speed: a stored copy is never run unless it was made from this source by this recipe', async () => {
+    // Plant two poisoned records, then open each page: one whose hash is wrong,
+    // one whose hash is right but whose recipe is not. Neither may run.
+    const probe = await open('true-storage.html', { db: seedDb() });
+    await probe.waitFor(function () { return !!window.TrackJsx && window.TrackJsx.status.source !== 'pending'; },
+      { message: 'the loader settling' });
+    const realHash = await probe.evaluate(function () {
+      return window.TrackJsx.hash(document.querySelector('script[type="text/x-track-jsx"]').textContent);
+    });
+    const docsHash = await probe.evaluate(async function () {
+      var html = await (await fetch('documentations.html')).text();
+      var src = new DOMParser().parseFromString(html, 'text/html')
+        .querySelector('script[type="text/x-track-jsx"]').textContent;
+      return window.TrackJsx.hash(src);
+    });
+    const recipe = await probe.evaluate(function () { return window.TrackJsx.recipe; });
+    const POISON = 'window.__poisonRan = true; document.getElementById("root").textContent = "STALE COPY";';
+    await probe.evaluate(PUT_JSX_RECORD, 'true-storage', { hash: 'stale:1', recipe: recipe, code: POISON, savedAt: 1 });
+    await probe.evaluate(PUT_JSX_RECORD, 'documentations', { hash: docsHash, recipe: 'babel-0.0.0|old|1', code: POISON, savedAt: 1 });
+    await probe.close();
+
+    for (const [file, name, why] of [['true-storage.html', 'true-storage', 'a copy of other source'],
+                                     ['documentations.html', 'documentations', 'a copy made by another recipe']]) {
+      const page = await open(file, { db: seedDb(), fresh: false });
+      // Settled either way, so a loader that runs the poison fails on the
+      // assertion below rather than on this wait.
+      await page.waitFor(function () {
+        var j = window.TrackJsx; return !!j && (j.status.source === 'cache' || j.status.stored === true ||
+          j.status.source === 'failed' || window.__poisonRan === true);
+      }, { message: file + ' settling on the poisoned record' });
+      assert.equal(await page.evaluate(function () { return window.__poisonRan === true; }), false,
+        file + ': ' + why + ' was not run');
+      assert.equal((await page.evaluate(JSX_STATE)).source, 'compiled', file + ' compiled its own source instead');
+      const rec = await page.evaluate(GET_JSX_RECORD, name);
+      assert.equal(rec.hash, name === 'true-storage' ? realHash : docsHash, file + ': the record now holds this source');
+      assert.equal(rec.recipe, recipe, file + ': … made by this recipe');
+      await page.waitFor(function () { var r = document.getElementById('root');
+        return !!r && r.children.length > 0 && r.textContent.indexOf('STALE COPY') < 0; }, { message: file + ' mounted' });
+      assert.deepEqual(realErrors(page), []);
+      await page.close();
+    }
+  });
+
+  await t.test('speed: with no usable IndexedDB a page still compiles and mounts', async () => {
+    // One page whose IndexedDB throws, one whose open never answers.
+    const cases = [
+      ['sir-ks02.html', 'indexedDB.open throws', function () {
+        // Only the loader's own database: Firebase keeps its auth state in IndexedDB too.
+        var o = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (n) {
+          if (n === 'track_jsx_cache') throw new Error('IndexedDB is off in this test');
+          return o.apply(this, arguments);
+        };
+      }],
+      ['true-storage.html', 'indexedDB.open never answers', function () {
+        var o = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (n) { return n === 'track_jsx_cache' ? {} : o.apply(this, arguments); };
+      }]
+    ];
+    for (const [file, label, breakIdb] of cases) {
+      const page = await browser.newPage();
+      await page.addInitScript(NO_DRIVE);
+      await page.addInitScript('(' + breakIdb + ')();');
+      await page.clearStorage(server.origin);
+      await page.seed(seedDb());
+      await page.goto(server.url(file));
+      await page.skipFirebase();
+      await page.waitFor(function () { var r = document.getElementById('root'); return !!r && r.children.length > 0; },
+        { message: file + ' mounting when ' + label, timeout: 30000 });
+      const s = await page.evaluate(JSX_STATE);
+      assert.equal(s.source, 'compiled', file + ' compiled when ' + label);
+      assert.equal(await page.evaluate(function () { return window.TrackJsx.status.stored; }), false,
+        file + ' stored nothing when ' + label);
+      assert.deepEqual(realErrors(page), [], file + ' had no page error when ' + label);
+      await page.close();
+    }
+  });
+
+  await t.test('pins: every CDN script names an exact version, and React is the 18.3.1 production build', async () => {
+    for (const file of PAGES) {
+      const page = await open(file, { db: seedDb() });
+      await page.waitFor(function (sel) { var el = document.querySelector(sel); return !!el && el.children.length > 0; },
+        { args: [file === 'index.html' ? '#slot-list' : '#root'], message: file + ' mounted' });
+      const floating = await page.evaluate(function () {
+        return Array.prototype.map.call(document.querySelectorAll('script[src]'), function (s) { return s.src; })
+          .filter(function (u) { return u.indexOf(location.origin) !== 0; })
+          .filter(function (u) { return !/[@/]\d+\.\d+\.\d+(\/|$)/.test(u); });
+      });
+      assert.deepEqual(floating, [], file + ': no CDN script without an exact version');
+      if (file !== 'index.html') {
+        const react = await page.evaluate(function () {
+          return { version: React.version, dom: ReactDOM.version,
+            srcs: Array.prototype.map.call(document.querySelectorAll('script[src*="react"]'), function (s) { return s.src; }) };
+        });
+        assert.equal(react.version, '18.3.1', file + ': React 18.3.1');
+        // react-dom@18.3.1's production UMD reports its build tag,
+        // '18.3.1-next-f1338f8080-20240426'; the development one said '18.3.1'.
+        assert.match(react.dom, /^18\.3\.1(-|$)/, file + ': ReactDOM 18.3.1');
+        assert.equal(react.srcs.length, 2, file + ': React and ReactDOM, once each');
+        assert.ok(react.srcs.every(function (u) { return /\.production\.min\.js$/.test(u); }),
+          file + ': the production builds, not the development ones (' + react.srcs.join(', ') + ')');
+      }
+      await page.close();
+    }
+  });
+
+  /* ── 2026-11-30: safety copies (#4), SIR in Note to self (#8), the level
+     chart (#6) and This week (#7) ──────────────────────────────────────────
+     The rules of each are pinned offline (review-core, note-to-self-core);
+     these are the SURFACES: that a safety copy lands in IndexedDB and never in
+     localStorage, that Restore's Cancel leaves the stored bytes alone and its
+     OK keeps what was there first, and that the three read-only views draw
+     what the stored records say and write nothing. A day other than today is
+     a real clock moved by open()'s `clock`, never a stub of the copy code. */
+  const day30 = n => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  const CLOCK = n => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + n);
+    return { zone: Intl.DateTimeFormat().resolvedOptions().timeZone, instant: d.toISOString() };
+  };
+  const STORE_NOW = function () {
+    return { db: localStorage.getItem('track_db'), keys: Object.keys(localStorage).sort() };
+  };
+  const COPIES_RESET = function () {
+    return new Promise(function (resolve) {
+      var r = indexedDB.deleteDatabase('track_safety_copies');
+      r.onsuccess = function () { resolve('deleted'); };
+      r.onerror = function () { resolve('error'); };
+    });
+  };
+  const COPIES_LIST = function () {
+    return window.TrackCopies.list().then(function (rows) {
+      return rows.map(function (r) {
+        return { id: r.id, kind: r.kind, day: r.day, gz: r.gz, bytes: r.bytes,
+          workspaces: r.summary && r.summary.workspaces, names: r.summary && r.summary.names };
+      });
+    });
+  };
+  const attrs30 = function (name) {
+    return Array.prototype.map.call(document.querySelectorAll('[' + name + ']'),
+      function (e) { return e.getAttribute(name); });
+  };
+  const TAKE_DAILY = function () { return window.TrackCopies.takeDaily(); };
+  const copiesReady = page => page.waitFor(function () { return !!window.TrackCopies && !!window.TrackSchema; },
+    { message: 'safety-copies.js loaded' });
+
+  await t.test('SAFETY COPIES: one a day in IndexedDB, never in localStorage; none for an unchanged day or unreadable data', async () => {
+    const A = seedDb({ name: 'Copy A' }), B = seedDb({ name: 'Copy B' });
+
+    let page = await open('index.html', { db: A, clock: CLOCK(0) });
+    try {
+      await copiesReady(page);
+      assert.equal(await page.evaluate(COPIES_RESET), 'deleted');
+      const before = await page.evaluate(STORE_NOW);
+      // The page's own idle-time copy may beat this call to it; either way one copy.
+      assert.ok(['taken', 'checked'].includes(await page.evaluate(TAKE_DAILY)));
+      assert.equal(await page.evaluate(TAKE_DAILY), 'checked', 'the rest of the day reads one record and stops');
+      const one = await page.evaluate(COPIES_LIST);
+      assert.deepEqual(one.map(c => [c.kind, c.day, c.workspaces, c.names[0]]), [['daily', day30(0), 1, 'Copy A']]);
+      assert.equal(one[0].gz, true, 'gzipped where the browser can');
+      assert.equal(one[0].bytes, before.db.length, 'the copy is the stored bytes, all of them');
+      assert.deepEqual(await page.evaluate(STORE_NOW), before, 'localStorage untouched: no key, no byte');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+
+    page = await open('index.html', { db: A, clock: CLOCK(1) });
+    try {
+      await copiesReady(page);
+      assert.ok(['unchanged', 'checked'].includes(await page.evaluate(TAKE_DAILY)));
+      assert.deepEqual((await page.evaluate(COPIES_LIST)).map(c => c.day), [day30(0)],
+        'the next day, byte-identical: no second copy');
+    } finally { await page.close(); }
+
+    page = await open('index.html', { db: B, clock: CLOCK(2) });
+    try {
+      await copiesReady(page);
+      assert.ok(['taken', 'checked'].includes(await page.evaluate(TAKE_DAILY)));
+      assert.deepEqual((await page.evaluate(COPIES_LIST)).map(c => [c.day, c.names[0]]),
+        [[day30(2), 'Copy B'], [day30(0), 'Copy A']], 'changed data: a new copy, newest first');
+    } finally { await page.close(); }
+
+    page = await open('index.html', { raw: '{"slots": not json', clock: CLOCK(3) });
+    try {
+      await copiesReady(page);
+      const before = await page.evaluate(STORE_NOW);
+      assert.equal(await page.evaluate(TAKE_DAILY), 'skipped: the saved data cannot be read');
+      assert.equal((await page.evaluate(COPIES_LIST)).length, 2, 'damaged data never pushes a good copy out');
+      const res = await page.evaluate(function (id) { return window.TrackCopies.restore(id, 'x'); }, 'daily:' + day30(0));
+      assert.equal(res.ok, false);
+      assert.deepEqual(page.dialogs, [], 'refused before asking: Track never writes over unreadable data');
+      assert.deepEqual(await page.evaluate(STORE_NOW), before, 'the damaged bytes stay exactly as they were');
+    } finally { await page.close(); }
+  });
+
+  await t.test('SAFETY COPIES: Restore asks first — Cancel changes nothing; OK puts the copy back and keeps a "before restore" copy', async () => {
+    const A = seedDb({ name: 'Copy A' }), B = seedDb({ name: 'Copy B' });
+    let page = await open('index.html', { db: A, clock: CLOCK(0) });
+    try {
+      await copiesReady(page);
+      await page.evaluate(COPIES_RESET);
+      await page.evaluate(TAKE_DAILY);
+    } finally { await page.close(); }
+
+    page = await open('index.html', { db: B, clock: CLOCK(1) });
+    try {
+      await copiesReady(page);
+      await page.evaluate(TAKE_DAILY);
+      const before = await page.evaluate(STORE_NOW);
+      assert.equal(await page.evaluate(function () { return document.querySelectorAll('[data-copy-id]').length; }), 0,
+        'a closed list draws nothing');
+      await page.evaluate(function () { document.querySelector('#copies summary').click(); return true; });
+      await page.waitFor(function () { return document.querySelectorAll('[data-copy-id]').length === 2; },
+        { message: 'the two copies listed' });
+      assert.deepEqual(await page.evaluate(attrs30, 'data-copy-id'), ['daily:' + day30(1), 'daily:' + day30(0)]);
+
+      const RESTORE_A = function (id) {
+        document.querySelector('[data-copy-id="' + id + '"] [data-copy-restore]').click();
+        return true;
+      };
+      page.rejectDialogs = true;
+      await page.evaluate(RESTORE_A, 'daily:' + day30(0));
+      await page.waitFor(function (id) {
+        var b = document.querySelector('[data-copy-id="' + id + '"] [data-copy-restore]');
+        return !!b && !b.disabled;
+      }, { args: ['daily:' + day30(0)], message: 'the cancelled restore settled' });
+      page.rejectDialogs = false;
+      assert.equal(page.dialogs.length, 1, 'it asked');
+      assert.match(page.dialogs[0], /Restore the safety copy from/);
+      assert.deepEqual(await page.evaluate(STORE_NOW), before, 'Cancel: the stored bytes are unchanged');
+      assert.equal((await page.evaluate(COPIES_LIST)).length, 2, 'Cancel: no "before restore" copy either');
+
+      await page.evaluate(RESTORE_A, 'daily:' + day30(0));
+      await page.waitFor(function () {
+        try { return JSON.parse(localStorage.getItem('track_db')).slots[0].name === 'Copy A' && !!window.TrackCopies; }
+        catch (e) { return false; }
+      }, { message: 'Copy A restored and the page reloaded' });
+      assert.equal(page.dialogs.length, 2);
+      const after = JSON.parse(await page.evaluate(function () { return localStorage.getItem('track_db'); }));
+      assert.deepEqual(after, A, 'the copy, exactly');
+      const list = await page.evaluate(COPIES_LIST);
+      assert.deepEqual(list.map(c => [c.kind, c.names[0]]),
+        [['before-restore', 'Copy B'], ['daily', 'Copy B'], ['daily', 'Copy A']]);
+      assert.equal(list[0].bytes, before.db.length, 'what was there before is kept, all of it');
+      assert.deepEqual(realErrors(page), []);
+    } finally { page.rejectDialogs = false; await page.close(); }
+  });
+
+  await t.test('NOTE TO SELF: SIR reviews due today or missed — earliest open per mind map, missed first; a reader', async () => {
+    const db = seedDb({
+      mms: [F.mm(10, 'Harmony'), F.mm(11, 'Guitar', { type: '2' }), F.mm(13, 'Rhythm')],
+      sessions: [
+        F.session('s1', day30(-2), 10, { repIndex: 1 }),
+        F.session('s2', day30(-1), 10, { repIndex: 2 }),
+        F.session('s3', day30(0), 13),
+        F.session('s4', day30(0), 11),
+        F.session('s5', day30(-3), 13, { done: true }),
+        F.session('s6', day30(1), 13, { repIndex: 1 })
+      ]
+    });
+    const page = await open('index.html', { db });
+    try {
+      await page.waitFor(function () { return !!document.getElementById('nts-toggle'); }, { message: 'the Note to self tab' });
+      const before = await page.evaluate(STORE_NOW);
+      await page.evaluate(function () { document.getElementById('nts-toggle').click(); return true; });
+      await page.waitFor(function () { return !!document.querySelector('#nts-panel [data-nts-section="sir"]'); },
+        { message: 'the SIR section' });
+      const rows = await page.evaluate(function () {
+        return Array.prototype.map.call(document.querySelectorAll('#nts-panel [data-nts-sir]'), function (a) {
+          return { mm: a.getAttribute('data-nts-sir'), href: a.getAttribute('href'),
+            missed: a.classList.contains('is-missed'), text: a.textContent };
+        });
+      });
+      assert.deepEqual(rows.map(r => [r.mm, r.href, r.missed]),
+        [['10', 'sir-ks02.html?mm=10', true], ['13', 'sir-ks02.html?mm=13', false]],
+        'Harmony\'s earliest open review is missed; Rhythm\'s is today; Guitar is Procedural; done and future are not listed');
+      assert.match(rows[0].text, /T2 · missed · due/);
+      assert.match(rows[1].text, /T1 · due today/);
+      assert.deepEqual(await page.evaluate(STORE_NOW), before, 'a READER');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+
+    const empty = await open('index.html', { db: seedDb({ sessions: [] }) });
+    try {
+      await empty.waitFor(function () { return !!document.getElementById('nts-toggle'); }, { message: 'the Note to self tab' });
+      await empty.evaluate(function () { document.getElementById('nts-toggle').click(); return true; });
+      await empty.waitFor(function () { return !!document.querySelector('#nts-panel [data-nts-sir-empty]'); },
+        { message: 'the empty SIR line' });
+      assert.equal(await empty.evaluate(function () { return document.querySelectorAll('#nts-panel [data-nts-sir]').length; }), 0);
+    } finally { await empty.close(); }
+  });
+
+  await t.test('LEVEL CHART: an MG card draws each Kolb\'s level, breaks the line at a Kolb with none, and marks its milestone\'s level', async () => {
+    const db = seedDb({
+      mms: [F.mm(21, 'Guitar', { type: '2', rating: 4 }), F.mm(22, 'Piano', { type: '2' })],
+      kolbs: [
+        F.kolb('k0', day30(-25), { mmId: 21, level: '2' }),
+        F.kolb('k1', day30(-20), { mmId: 21, level: '3' }),
+        F.kolb('k2', day30(-10), { mmId: 21, level: '' }),
+        F.kolb('k3', day30(-5), { mmId: 21, level: '4' }),
+        F.kolb('k4', day30(-3), { mmId: 22 })
+      ],
+      goals: [F.task('g1', { title: 'Play a set', toLearn: [21],
+        mmTargets: { 21: { milestones: [{ milestoneId: 'm1', level: 6 }] } },
+        milestones: [F.milestone('m1', day30(-30), day30(10), { title: 'Chapter one' })] })],
+      sessions: []
+    });
+    const page = await open('progress.html', { db, hash: '#mg' });
+    try {
+      await page.waitFor(function () { return !!document.querySelector('[data-level-chart="21"]'); }, { message: 'Guitar\'s level chart' });
+      const c = await page.evaluate(function () {
+        var fig = document.querySelector('[data-level-chart="21"]');
+        var pick = function (sel, attr) {
+          return Array.prototype.map.call(fig.querySelectorAll(sel), function (e) { return e.getAttribute(attr); });
+        };
+        var dot = fig.querySelector('[data-level-dot]'), mark = fig.querySelector('[data-level-mark]');
+        // what var(--color-accent) resolves to here, read off a probe
+        var probe = document.createElement('span');
+        probe.style.color = 'var(--color-accent)';
+        document.body.appendChild(probe);
+        var accent = getComputedStyle(probe).color;
+        probe.remove();
+        return {
+          accent: accent,
+          dots: pick('[data-level-dot]', 'data-level-dot'),
+          gaps: pick('[data-level-gap]', 'data-level-gap'),
+          lines: fig.querySelectorAll('[data-level-line]').length,
+          marks: pick('[data-level-mark]', 'data-level-mark'),
+          dotFill: getComputedStyle(dot).fill, markFill: getComputedStyle(mark).fill,
+          piano: !!document.querySelector('[data-level-chart="22"]'),
+          inCard: !!document.querySelector('[data-mg-card="21"] [data-level-chart="21"]')
+        };
+      });
+      assert.deepEqual(c.dots, ['2', '3', '4']);
+      assert.deepEqual(c.gaps, [day30(-10)], 'the Kolb with no level is a gap, not a zero');
+      assert.equal(c.lines, 1, 'Lv 2 → 3 is joined; the gap breaks the line before Lv 4');
+      assert.deepEqual(c.marks, ['6'], 'Chapter one asks for Lv 6');
+      // Painted in the accent. NOT a test of style= over fill=: Chrome 157
+      // resolves var() in an SVG presentation attribute too (checked
+      // 2026-11-30), so a fill= regression would still pass here. The chart
+      // keeps style= because docs/contracts/appearance.md says so.
+      assert.equal(c.dotFill, c.accent, 'a dot is painted in the accent');
+      assert.ok(c.markFill && c.markFill !== 'none' && c.markFill !== 'rgb(0, 0, 0)', 'the ◆ is painted: ' + c.markFill);
+      assert.equal(c.piano, false, 'no level ever recorded: no chart');
+      assert.equal(c.inCard, true);
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
+  await t.test('THIS WEEK: Home counts the week from what is stored, moves a week at a time, and writes nothing', async () => {
+    const db = seedDb({
+      mms: [F.mm(10, 'Harmony'), F.mm(11, 'Guitar', { type: '2' })],
+      kolbs: [F.kolb('w0', day30(-8), { mmId: 11, level: '3' }), F.kolb('w1', day30(0), { mmId: 11, level: '4' })],
+      mgChanges: [{ id: 'c1', date: day30(0), mmId: 11, kolbId: 'w1', oldMG: 'slow down', newMG: 'listen first' }],
+      sessions: [F.session('s1', day30(-7), 10, { repIndex: 1 })],
+      linChanges: [F.linChange('l1', day30(0), { items: [{ mmId: 10, change: { type: 'stageAdvance', oldValue: '1', newValue: '2' } }] })],
+      dateNotes: { [day30(0)]: F.dateNote('today', Date.now()) },
+      goals: []
+    });
+    const page = await open('index.html', { db });
+    try {
+      await page.waitFor(function () { return !!document.querySelector('[data-week-stat]'); }, { message: 'This week drawn' });
+      const before = await page.evaluate(STORE_NOW);
+      const WEEK = function () {
+        var stat = {};
+        Array.prototype.forEach.call(document.querySelectorAll('[data-week-stat]'), function (e) {
+          stat[e.getAttribute('data-week-stat')] = e.querySelector('.week-stat-n').textContent;
+        });
+        var cell = function (d) { var e = document.querySelector('[data-week-day="' + d + '"]'); return e ? e.className : null; };
+        return {
+          label: document.getElementById('week-label').textContent, stat: stat,
+          rows: Array.prototype.map.call(document.querySelectorAll('[data-week-row]'), function (e) {
+            return e.closest('[data-week-section]').getAttribute('data-week-section') + ': ' + e.textContent;
+          }),
+          days: document.querySelectorAll('[data-week-day]').length,
+          cell: cell, back: !!document.querySelector('.week-back')
+        };
+      };
+      const now = await page.evaluate(WEEK);
+      assert.equal(now.days, 7);
+      assert.equal(await page.evaluate(function () {
+        return document.querySelector('[data-week-day] .week-day-name').textContent;
+      }), 'Mon', 'a week runs Monday to Sunday');
+      assert.deepEqual([now.stat.kolbs, now.stat.mg, now.stat.levels, now.stat.phases, now.stat.journal, now.stat.active, now.stat.missed],
+        ['1', '1', '1', '1', '1', '1/7', '0']);
+      assert.ok(now.rows.some(r => r.startsWith('kolbs: Guitar · Lv 4') && r.endsWith('MG: slow down → listen first')), now.rows.join(' | '));
+      assert.ok(now.rows.includes('levels: GuitarLv 3 → Lv 4'), now.rows.join(' | '));
+      assert.ok(now.rows.some(r => r.startsWith('phases: HarmonyS1 → S2')), now.rows.join(' | '));
+      const todayCell = await page.evaluate(function (d) { return document.querySelector('[data-week-day="' + d + '"]').className; }, day30(0));
+      assert.match(todayCell, /is-active/); assert.match(todayCell, /is-journal/); assert.match(todayCell, /is-today/);
+      assert.equal(now.back, false);
+
+      await page.evaluate(function () { document.querySelector('[aria-label="Previous week"]').click(); return true; });
+      const prev = await page.evaluate(WEEK);
+      assert.notEqual(prev.label, now.label);
+      assert.equal(prev.stat.missed, '1', 'last week\'s open review, due before today, is missed');
+      assert.ok(prev.rows.some(r => r.startsWith('sir: Harmony T2') && /missed/.test(r)), prev.rows.join(' | '));
+      assert.equal(prev.back, true);
+      await page.evaluate(function () { document.querySelector('.week-back').click(); return true; });
+      assert.equal((await page.evaluate(WEEK)).label, now.label, 'back to this week');
+
+      assert.deepEqual(await page.evaluate(STORE_NOW), before, 'a READER: track_db byte-identical, no key added');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
   // ── 2. NOTES Proposal 2 — KS02 must not revert another writer's fields ──
 
   await t.test('regression: a KS02 edit does not revert fields written by another tab', async () => {
@@ -9526,15 +9995,34 @@ test('browser suites', skipUnlessChrome, async t => {
     }, pageOver))]
   });
 
-  // Open a month calendar (Home or a Documentations block) on a given day.
+  /* Open a month calendar (Home or a Documentations block) on a given day.
+     By its FULL date, never its day number: in the last one to six days of a
+     month MONDAY is in the next month, and a day-number match clicked the
+     current month's cell with the same number — six cases timed out there
+     every month (NOTES Proposal 7, fixed 2026-11-30). When the day is not in
+     the month on screen, `›` steps forward to it. Both calendars carry
+     `data-cal-day` and a "Next month" button; Documentations re-renders on its
+     own schedule, so the step waits for the cell rather than assuming it. */
   const CLICK_CAL_DAY = function (ds) {
-    var want = Number(ds.slice(8));
-    var cells = document.querySelectorAll('.cal-cell');
-    for (var i = 0; i < cells.length; i++) {
-      var n = cells[i].querySelector('.cal-day-num');
-      if (n && Number(n.textContent) === want) { cells[i].click(); return true; }
-    }
-    return false;
+    var sel = '.cal-cell[data-cal-day="' + ds + '"]';
+    var cell = document.querySelector(sel);
+    if (cell) { cell.click(); return true; }
+    var next = document.querySelector('button[aria-label="Next month"]');
+    if (!next) return false;
+    return new Promise(function (resolve) {
+      var steps = 0, polls = 0;
+      next.click();
+      (function poll() {
+        var c = document.querySelector(sel);
+        if (c) { c.click(); resolve(true); return; }
+        if (++polls > 60) {
+          // MONDAY is at most six days ahead, so one step always reaches it.
+          if (++steps > 1) { resolve(false); return; }
+          polls = 0; next.click();
+        }
+        setTimeout(poll, 25);
+      })();
+    });
   };
   const REF_IDS_ON = function (ds) {
     var els = document.querySelectorAll('[data-ref-day="' + ds + '"]');
@@ -19385,7 +19873,7 @@ test('browser suites', skipUnlessChrome, async t => {
           homeRows, 'the panel adds nothing a [data-quest-row] selector can find');
         const inpro = await page.evaluate(NTS_INPRO);
         assert.deepEqual([inpro.sections, inpro.count, inpro.expanded, inpro.rows],
-          [['inpro', 'milestones', 'forced', 'quest'], '2', 'false', []],
+          [['inpro', 'milestones', 'sir', 'forced', 'quest'], '2', 'false', []],
           'IN PRO is the block on top, counting the mind maps in progress and listing none until clicked');
 
         await page.evaluate(function () { document.getElementById('nts-toggle').click(); });
@@ -19438,17 +19926,23 @@ test('browser suites', skipUnlessChrome, async t => {
     } finally { await page.close(); }
   });
 
-  await t.test('NOTE TO SELF: a link to the page it is on still goes there', async () => {
+  await t.test('NOTE TO SELF: a link to the page it is on still goes there — in place, without a reload', async () => {
     /* Progress reads its tab once, at mount, so a link differing from the
-       address only in its #hash would change nothing on screen. */
+       address only in its #hash used to be followed by a reload. Since
+       2026-12-04 (page-nav.js; "when I'm already on the page … just take me
+       there not reload again") the page is moved in place. The other pages'
+       cases are in tests/page-nav-browser.test.js. */
     const page = await open('progress.html', { db: NTS_DB() });
     try {
       await ntsReady(page);
       await page.waitFor(function () { return !document.querySelector('[data-quest-tab]'); },
         { message: 'Progress open on another tab than QUEST' });
+      await page.waitFor(function () { return !!document.querySelector('#root .track-tabbar'); },
+        { timeout: 60000, message: 'Progress mounted' });
+      await page.evaluate(function () { window.__ntsNoReload = 1; return true; });
       await page.evaluate(NTS_OPEN); await ntsOpened(page);
-      // Clicked on the next task, so this evaluate returns before the reload
-      // the click starts can tear its context down.
+      // Clicked on the next task, so this evaluate returns before a reload
+      // (the failure) can tear its context down.
       await page.evaluate(function () {
         var row = document.querySelector('#nts-panel [data-nts-quest-row="t1"]');
         setTimeout(function () { row.click(); }, 0);
@@ -19457,6 +19951,8 @@ test('browser suites', skipUnlessChrome, async t => {
       await page.waitFor(function () {
         return location.hash === '#quest' && !!document.querySelector('[data-quest-tab]');
       }, { timeout: 30000, message: 'the QUEST tab after following a quest row from Progress itself' });
+      await sleep(300);
+      assert.equal(await page.evaluate(function () { return window.__ntsNoReload; }), 1, 'no reload');
       assert.deepEqual(realErrors(page), []);
     } finally { await page.close(); }
   });
@@ -19515,7 +20011,7 @@ test('browser suites', skipUnlessChrome, async t => {
         return document.activeElement && document.activeElement.hasAttribute('data-nts-inpro-toggle');
       }), true, 'focus stays on the block through the redraw');
       assert.equal(await page.evaluate(NTS_SHUT), false, 'and the panel stays open');
-      assert.deepEqual((await page.evaluate(NTS_INPRO)).sections, ['inpro', 'milestones', 'forced', 'quest'], 'the rest is still under it');
+      assert.deepEqual((await page.evaluate(NTS_INPRO)).sections, ['inpro', 'milestones', 'sir', 'forced', 'quest'], 'the rest is still under it');
 
       await page.evaluate(NTS_INPRO_CLICK);
       b = await page.evaluate(NTS_INPRO);
@@ -19810,7 +20306,7 @@ test('browser suites', skipUnlessChrome, async t => {
               function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
           };
         });
-        assert.deepEqual(shape, { sections: ['inpro', 'milestones', 'forced', 'quest'], buttons: 0, empty: 0, shown: true },
+        assert.deepEqual(shape, { sections: ['inpro', 'milestones', 'sir', 'forced', 'quest'], buttons: 0, empty: 0, shown: true },
           'under IN PRO, and always shown: there is nothing to click open');
 
         await page.evaluate(function () { document.getElementById('nts-toggle').click(); });

@@ -149,7 +149,8 @@ test('module surface', () => {
   assert.ok(M, 'note-to-self-core.js published window.TrackNoteToSelf under TZ=' + TZ);
   assert.deepEqual(Object.keys(M).sort(), [
     'QUEST_HREF', 'activeMilestones', 'milestoneHref', 'milestonesHtml', 'dayHref', 'dlHref', 'esc', 'forcedCount', 'forcedFor', 'forcedHtml',
-    'inProHtml', 'inProMms', 'mmHref', 'mmKindLabel', 'overdueDeadlines', 'questHtml', 'shortDay'
+    'inProHtml', 'inProMms', 'mmHref', 'mmKindLabel', 'overdueDeadlines', 'questHtml', 'shortDay',
+    'sirHtml', 'sirReviews'
   ].sort());
   assert.equal(M.QUEST_HREF, 'progress.html#quest');
 });
@@ -506,4 +507,100 @@ test('mmKindLabel names a kind exactly as the Knowledge Record does', () => {
     assert.equal(M.mmKindLabel(t), pageLabel(t), 'kind ' + JSON.stringify(t));
   }
   assert.equal(M.mmKindLabel('2'), 'Procedural');
+});
+
+// ── SIR reviews due today or missed (2026-11-30) ────────────────────────────
+
+// A Declarative mind map is type '1', a Procedural one '2'. Ids are NUMBERS.
+const SIR_MMS = () => [
+  { id: 20, name: 'Cells', type: '1', ksStage: 'sir' },
+  { id: 21, name: 'Enzymes', type: '1', ksStage: 'sir' },
+  { id: 22, name: 'Guitar', type: '2', ksStage: 'sir' },      // Procedural: no SIR
+  { id: 23, name: 'Genetics', type: '1', ksStage: 'sir' },
+  { id: 24, name: 'Ecology', type: '1', ksStage: 'sir' }
+];
+const ses = (id, mmId, date, repIndex, over = {}) =>
+  Object.assign({ id, mmId, date, repIndex, done: false, skipped: false }, over);
+
+test('sirReviews: per mind map, its earliest open review when it is today or earlier — missed first, oldest first', () => {
+  const T = '2026-11-30';
+  const slot = slotWith({ mms: SIR_MMS(), sessions: [
+    // Cells: T1 done, T2 missed on the 27th, T3 also past — ONE row, for T2
+    ses(1, 20, '2026-11-25', 0, { done: true, finishDate: '2026-11-25' }),
+    ses(2, 20, '2026-11-27', 1), ses(3, 20, '2026-11-29', 2), ses(4, 20, '2026-12-07', 3),
+    // Enzymes: T1 due today
+    ses(5, 21, '2026-11-30', 0), ses(6, 21, '2026-12-02', 1),
+    // Guitar is Procedural: a stored, open, past session is due NOWHERE
+    ses(7, 22, '2026-11-20', 0),
+    // Genetics: T2 skipped, T3 tomorrow — nothing yet
+    ses(8, 23, '2026-11-28', 1, { skipped: true }), ses(9, 23, '2026-12-01', 2),
+    // Ecology: missed on the 20th — older, so first
+    ses(10, 24, '2026-11-20', 0),
+    // a session whose mind map is gone
+    ses(11, 99, '2026-11-01', 0)
+  ] });
+  const rows = M.sirReviews(slot, T);
+  assert.deepEqual(rows.map(r => [r.mm.id, r.date, r.rep, r.missed]), [
+    [24, '2026-11-20', 0, true],
+    [20, '2026-11-27', 1, true],
+    [21, '2026-11-30', 0, false]
+  ]);
+  assert.equal(rows[1].session.id, 2, 'the row carries its session');
+});
+
+test('sirReviews: a done or skipped review is not open; a future one is not due', () => {
+  const T = '2026-11-30';
+  const mms = SIR_MMS();
+  assert.deepEqual(M.sirReviews(slotWith({ mms, sessions: [ses(1, 20, T, 0, { done: true })] }), T), [], 'done');
+  assert.deepEqual(M.sirReviews(slotWith({ mms, sessions: [ses(1, 20, T, 0, { skipped: true })] }), T), [], 'skipped');
+  assert.deepEqual(M.sirReviews(slotWith({ mms, sessions: [ses(1, 20, '2026-12-01', 0)] }), T), [], 'tomorrow');
+  // the same session moves from due to missed as the day moves on
+  const one = slotWith({ mms, sessions: [ses(1, 20, T, 0)] });
+  assert.equal(M.sirReviews(one, T)[0].missed, false, 'due on its day');
+  assert.equal(M.sirReviews(one, '2026-12-01')[0].missed, true, 'missed the day after');
+  assert.deepEqual(M.sirReviews(one, '2026-11-29'), [], 'and nothing the day before');
+});
+
+test('sirReviews: the earliest open review wins by date, then by its place in the run; ties keep stored order', () => {
+  const T = '2026-11-30';
+  const slot = slotWith({ mms: SIR_MMS(), sessions: [
+    ses(1, 21, T, 2), ses(2, 21, T, 1),           // same day: T2 before T3
+    ses(3, 20, T, 0)                               // Cells is stored before Enzymes
+  ] });
+  assert.deepEqual(M.sirReviews(slot, T).map(r => [r.mm.id, r.rep]), [[20, 0], [21, 1]]);
+});
+
+test('sirReviews is total', () => {
+  const T = '2026-11-30';
+  for (const slot of [null, undefined, 42, 'x', [], {}, { mms: 'no' }, { mms: SIR_MMS(), sessions: 'no' },
+    { mms: [null, 7], sessions: [null, 7, { mmId: 20 }] }]) {
+    assert.deepEqual(M.sirReviews(slot, T), [], JSON.stringify(slot));
+  }
+  const ok = slotWith({ mms: SIR_MMS(), sessions: [ses(1, 20, T, 0)] });
+  for (const d of [null, '', '30/11/2026', 20261130]) assert.deepEqual(M.sirReviews(ok, d), [], 'today ' + JSON.stringify(d));
+  const held = globalThis.TrackMilestone;
+  try { delete globalThis.TrackMilestone; assert.deepEqual(M.sirReviews(ok, T), [], 'without milestone-core.js'); }
+  finally { globalThis.TrackMilestone = held; }
+});
+
+test('sirHtml: every row a link to its mind map in the Knowledge Record, with its review and its day', () => {
+  const T = '2026-11-30';
+  const slot = slotWith({ mms: SIR_MMS(), sessions: [ses(1, 24, '2026-11-20', 0), ses(2, 21, T, 2)] });
+  const html = M.sirHtml(M.sirReviews(slot, T), T, { dayLabel: ds => 'DAY ' + ds });
+  assert.deepEqual(html.match(/data-nts-sir="[^"]*"/g), ['data-nts-sir="24"', 'data-nts-sir="21"']);
+  assert.match(html, /<a class="nts-row is-sir is-missed" href="sir-ks02\.html\?mm=24" data-nts-sir="24" title="Missed — this review was due DAY 2026-11-20\nOpen in the Knowledge Record">/);
+  assert.match(html, /<span class="nts-title">Ecology<\/span><span class="nts-meta">T1 · missed · due 20\/11<\/span>/);
+  assert.match(html, /<a class="nts-row is-sir" href="sir-ks02\.html\?mm=21" data-nts-sir="21" title="This review is due today\nOpen in the Knowledge Record">/);
+  assert.match(html, /<span class="nts-title">Enzymes<\/span><span class="nts-meta">T3 · due today<\/span>/);
+  assert.equal(M.sirHtml([], T), '');
+  for (const v of [null, undefined, 42, 'x', {}, [null, 7, { mm: null }]]) assert.equal(M.sirHtml(v, T), '', JSON.stringify(v));
+});
+
+test('sirHtml: a name and an id are TEXT, never markup', () => {
+  const evil = '<img src=x onerror="window.__p=1">';
+  const html = M.sirHtml([{ mm: { id: '"><b>', name: evil }, date: '2026-11-29', rep: 4, missed: true }], '2026-11-30');
+  assert.equal(/<img|<b>/.test(html), false);
+  assert.match(html, /<span class="nts-title">&lt;img src=x onerror=&quot;window.__p=1&quot;&gt;<\/span>/);
+  assert.match(html, /mm=%22%3E%3Cb%3E" data-nts-sir="&quot;&gt;&lt;b&gt;"/);
+  assert.match(html, /T5 · missed · due 29\/11/);
 });

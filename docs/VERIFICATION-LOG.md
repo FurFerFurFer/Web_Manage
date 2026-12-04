@@ -6328,3 +6328,119 @@ Proposal 24).
   `2feb8365aa6f750a007e9de4b67f09e4c7ff43bb6bb20079d5ef7b54530425de`
   before and after, and each file matched the working tree at final review.
   All shared scripts passed syntax checks and `git diff --check` passed.
+
+## 2026-11-30 — Compiled-page cache, pinned CDNs, the month-end test fix, safety copies, SIR in Note to self, the level chart, This week
+
+All of it was built from the user's "do 1,2,3, 4 without a burden on my app,8" and "6 7 are very
+good do it!". Every doctored baseline below was a scratch tree outside the repository
+(`TRACK_TEST_ROOT`, or a copy of `scripts/` and `tests/` for an offline suite), run one at a
+time behind an undoctored control.
+
+- **Speed (`jsx-cache.js`).** The four speed and pins cases failed against the pre-change
+  pages (`no loader`), and passed on an undoctored control. Five doctored loaders each failed
+  the case written for them: no stored copy used (case 1), no source hash and no recipe check
+  (case 2; a poisoned record of other source then ran, and the pins case after it timed out
+  mounting for the same reason), and no `catch` and no open timeout (case 3, a broken
+  `indexedDB.open`). Measured on repeat opens, headless: compile Schedule ~7.5–8.6 s → ~0.2 s,
+  Knowledge Record ~2.5 → ~0.2 s, Documentations ~1.4 → ~0.15 s, Storages ~0.85 → ~0.15 s. The
+  first open after a page changes still compiles.
+- **Month-end timetable cases.** With the clock on 30 November, the six Home and Documentations
+  twins (`HOME`/`DOCUMENTATIONS draws the same class…`, `…does not draw a day a class was
+  removed from`, `…carries the detail in the block tooltip`) failed with the old
+  `CLICK_CAL_DAY`, which matched a day number and so clicked this month's cell for a Monday in
+  the next; 7 of 13 passed. With the helper finding `data-cal-day` and stepping one month
+  forward when needed, 13 of 13 passed on the same day.
+- **Safety copies.** Doctored: a copy taken on every load, not once a day (`actual: false` on
+  the unchanged-day check); the prompt asked after the write; no *before restore* copy kept.
+  Each failed its case; the real script passed both. The Cancel path was asserted byte-identical
+  for `track_db` and the `localStorage` key set.
+- **SIR in Note to self.** Offline, against doctored `note-to-self-core.js` copies: done
+  reviews counted as open, every open review listed rather than the earliest, future reviews
+  listed, and `liveSessions` bypassed — each failed one or more of the six `sirReviews` /
+  `sirHtml` cases — and the committed module (HEAD), which failed all six and the module
+  surface. In those partial trees `mmKindLabel` also failed, only because it reads
+  `sir-ks02.html`, which the tree did not hold. The browser case failed against the committed
+  `note-to-self.js`, which has no SIR section.
+- **review-core.** Offline, doctored: a revert counted as an active day (2 cases failed),
+  a missing level joined across rather than breaking the line (1), a skipped review counted as
+  missed (1). Removing `targetFor` from `levelWaypoints` failed nothing: for every stored shape
+  the suite holds it is equivalent, which the case header now says.
+- **This week.** A doctored Home starting the week on Sunday failed (`actual: 'Sun'`).
+- **Level chart colour — NOT enforced.** A doctored chart painting `fill="var(…)"` as an
+  attribute passed: Chrome 157 resolves `var()` in SVG presentation attributes. The rule stays
+  in `appearance.md`; the gap is NOTES Proposal 25 and `TESTING-LESSONS.md`.
+- **Looked at, not only asserted.** Screenshots at 1280 and 390 px of This week, the Safety
+  copies list and an MG card's chart. Two defects found and fixed that the cases did not
+  catch: the chart sat beside `+ schedule` and its 8 px labels were unreadable on a phone (it
+  now runs under the row at the card's width, capped at 480 px, with 11 px labels), and a copy
+  with one page read "1 pages". Home at 1280 px scrolls 8 px sideways; that is the existing
+  full-bleed calendar and Quest panels (`calc(50% - 50vw)` counts the scrollbar), copied by
+  This week, not new.
+- **Before the full run**, on the final code: all 39 offline suites (four of them swept over
+  five timezones), 74 existing browser cases on the ground this work touched (smoke, every
+  Note to self case, MG tab, every Home case, import/export, theme contrast, accent), and the
+  five new browser cases plus the MG tab pair after the chart moved.
+- **The full run.** `node tests/run.js` from a frozen copy passed **all 42 suites**: the four
+  swept suites in five timezones, nineteen offline suites once, 4 Firebase conflict cases,
+  **694 of 694 main browser cases** (685 before, plus the four speed and pins cases and the five
+  new ones) and 18 of 18 search cases — 0 failed, skipped, cancelled or todo. It ran
+  00:00:33–00:16:45 Bangkok time on 1 December, started after midnight on purpose because
+  `TODAY` is fixed at load. The laptop was on battery; the journal shows no suspend in that
+  window. The frozen copy's runnable files matched the working tree before and after. All
+  shared scripts passed `node --check`, and `git diff --check` was clean.
+- **Not verified:** real touch hardware, a real phone's IndexedDB eviction under storage
+  pressure, a second browser engine (Safari's `CompressionStream` and IndexedDB were not run),
+  the live Firebase project syncing a restored copy, and print output.
+
+## 2026-12-04 — Search shows Kolbs and MG only for the mind map clicked; same-page links followed in place
+
+Two user requests. 2026-12-01, an annotated screenshot of the search panel: "Don't need this on
+overall of MM — I need it only appear on clicking a MM". 2026-12-04: "in both upper tab and search
+when I'm already on the page of web and click on things in the same page can you just take me
+there not reload again" — the "upper tab" read as Note to self's `⌄` (stated in the plan, which
+the user approved with "yes go").
+
+- **What changed.** `search-view.js` `treeHtml` draws a Kolb or MG change only under the mind map
+  the tree is OF (`OWN_ONLY`). New `scripts/page-nav.js` (`TrackPageNav.go` / `handle`), loaded in
+  the `<head>` of all five pages: a same-path link replaces the address and hands it to the
+  page's handler; no handler, `false` or a throw reloads as before. Note to self and search's
+  Go → both call it. Handlers: the Schedule (`openView` + a `scheduleLink` state with a counter
+  SchedulePanel's `linkSeq` effect applies; says no to `?goal=`), the Knowledge Record
+  (`goToView` + `openDumpLink` / `openMmLink`, now the ONE reading its load effects use too),
+  Documentations (`_deepLink*` + `openGoal` / `openPage`), Storages (`goToView` +
+  `openAddressLinks`, shared with its mount effect), Home (ids `home-workspaces`,
+  `home-calendar`, `home-quest` on its sections, which search's section rows now link to).
+  `?v=`: `search.js` 5, `search-core.js` 4, `search-view.js` 4, `note-to-self.js` 6,
+  `page-nav.js` 1. Nothing writes; no slot field or key.
+- **Fail-first, search.** The changed tree case (`tests/search-browser.test.js`, Chemistry's tree
+  without Alkanes' Kolb and MG, then a click on Alkanes listing them) run against HEAD's
+  `search-view.js` in a scratch tree (`TRACK_TEST_ROOT`): failed with exactly the two extra rows
+  `'      Kolb · 2026-03-05'`, `'      MG · slow down at the start'`. The phone case's
+  `tree.rows.length >= 9` then failed on the fixed code (8 rows, every one 44 px): the floor was
+  lowered to 8 with a comment, not a regression.
+- **Fail-first, same-page links.** `tests/page-nav-browser.test.js` (9 cases) run against a
+  snapshot of the five pages and four scripts taken just before the change: all 9 failed. Cases
+  1–7 with "… — WITHOUT a reload" (the `window` marker gone), case 8 (Home) on the missing
+  `#home-quest`, case 9 (the safety net) because `TrackPageNav` did not exist — that case pins the
+  new fallback and cannot fail for an old-behaviour reason. Three of the first run's failures on
+  the NEW code were the test's own signals, found by a debug script and fixed in the test:
+  Documentations sets `document.title` only for printing (now the editor's title input), Storages
+  marks no tab while a storage is open (`!current && view===v`, as on a fresh load), and Home's
+  `scroll-behavior: smooth` was still travelling when read (now `waitFor`). A Note to self
+  caution row is `data-nts-caution`, not `data-nts-due`.
+- **Existing cases flipped**: search's "a Go → to the page it is on reloads there" and the browser
+  suite's Note to self same-page case now assert the marker survives. `search-core.test.js`'s
+  drift guard checks each Home section's link and that its id is on the page.
+- **The full run.** `node tests/run.js` in the working tree passed **all 43 suites**: four swept
+  in five timezones, twenty offline once (`search-core` 22), 4 of 4 Firebase conflict cases,
+  **694 of 694 main browser cases**, 18 of 18 search and 9 of 9 same-page — 0 failed, cancelled,
+  skipped or todo (plan counts read: `1..4`, `1..694`, `1..18`, `1..9`). 16:32:38–16:48:47
+  Bangkok time, on the charger; the journal shows no suspend in that window; the md5 of every
+  `.html`, `.js` and `.css` outside `World/` and `.git` was identical before and after. No other
+  session had edited the tree since 2026-12-01 00:17. All scripts and tests passed
+  `node --check`; `git diff --check` was clean.
+- **Not verified:** a real iPad or phone (the touch path of a Note to self tap), Safari, the Back
+  button after an in-place link beyond reading the code (the address is replaced, so Back leaves
+  the page — NOTES Proposal 24), and a jump while a Documentations page has an unsaved edit in
+  flight (each page's own setters are used, the same as its sidebar click, but no case types and
+  then jumps).

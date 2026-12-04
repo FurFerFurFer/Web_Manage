@@ -32,9 +32,9 @@
    - A READER. It reads through TrackStorage.loadDB and writes nothing — not
      track_db, not a key of its own, not the last search or folder.
    - A CLOSED panel keeps NO DOM: #tsr exists only while open.
-   - A link to the page it is on still goes there: the pages read their
-     `?…` and `#view` once, at mount, so a same-path, same-search Go sets the
-     address and reloads.
+   - A Go → to the page it is on moves that page IN PLACE (page-nav.js):
+     the page shows what its `?…` and `#view` name without loading again, and
+     reloads at the address only when it cannot.
    - A folder already on the crumbs is drawn once, marked ↻, and is not
      entered again — the per-path cycle guard, as SRCH → DIRECTORY's — in a
      list or in search results alike; and entering a hit whose path runs
@@ -112,11 +112,16 @@
   }
 
   // ── going to a page ──
+  // Another page loads. THIS page is moved in place, without loading again
+  // (the user's 2026-12-04 request: "when I'm already on the page … just take
+  // me there not reload again") — TrackPageNav.go (page-nav.js), which falls
+  // back to a reload at the new address when the page cannot.
   function go(href) {
     var u;
     try { u = new URL(href, location.href); } catch (e) { return; }
-    var samePage = u.pathname === location.pathname && u.search === location.search;
     close(true);
+    if (window.TrackPageNav && typeof window.TrackPageNav.go === 'function') { window.TrackPageNav.go(u.href); return; }
+    var samePage = u.pathname === location.pathname && u.search === location.search;
     location.href = u.href;
     if (samePage) location.reload();
   }
@@ -272,7 +277,13 @@
      search there (`navTrail`) — never to a page. A row already above it on
      the trail or the crumbs is a loop: drawn ↻ and not opened again. At most
      TREE_MAX rows. The top row is the entry itself, unless it is the folder
-     you are already in. */
+     you are already in.
+
+     A Kolb or MG change is drawn only under the mind map the tree is OF,
+     never under the mind maps below it (the user, 2026-12-01: "Don't need
+     this on overall of MM — I need it only appear on clicking a MM"). A click
+     on a lower mind map still goes into it, and there they are listed. */
+  var OWN_ONLY = { kolb: 1, mg: 1 };
   function treeHtml(top, isHere) {
     var out = [], shown = 0, cut = false;
     function row(n, trail, lvl, loop) {
@@ -287,6 +298,7 @@
     function down(key, trail, lvl) {
       S.children(ix, key).forEach(function (c) {
         if (cut) return;
+        if (OWN_ONLY[c.kind] && key !== top.key) return;
         if (shown >= TREE_MAX) { cut = true; return; }
         var loop = trail.indexOf(c.key) >= 0 || st.path.indexOf(c.key) >= 0;
         var t = trail.concat([c.key]);

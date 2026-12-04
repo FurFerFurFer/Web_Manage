@@ -126,9 +126,9 @@
      which floats on every page, is listed under it with its own tabs. */
   var PAGES = [
     { id: 'home', title: 'Home', href: 'index.html', meta: 'Workspaces, the universal calendar, Quest, and the notes widget', tabs: [
-      { id: 'workspaces', title: 'Workspaces', kind: 'section', meta: 'Create, rename, switch, import and export workspaces' },
-      { id: 'calendar', title: 'Universal calendar', kind: 'section', meta: 'Day notes, deadlines, classes and milestones by month' },
-      { id: 'quest', title: 'Quest', kind: 'section', meta: 'Starred quests and the quest tree' },
+      { id: 'workspaces', title: 'Workspaces', kind: 'section', href: 'index.html#home-workspaces', meta: 'Create, rename, switch, import and export workspaces' },
+      { id: 'calendar', title: 'Universal calendar', kind: 'section', href: 'index.html#home-calendar', meta: 'Day notes, deadlines, classes and milestones by month' },
+      { id: 'quest', title: 'Quest', kind: 'section', href: 'index.html#home-quest', meta: 'Starred quests and the quest tree' },
       { id: 'notes', title: '✎ Notes', kind: 'widget', href: null, meta: 'The notes widget: the ✎ button at the bottom right of every page', tabs: [
         { id: 'sorted', title: 'Sorted', meta: 'Sorted notes' },
         { id: 'journal', title: 'Journal', meta: 'One note a day, by month' },

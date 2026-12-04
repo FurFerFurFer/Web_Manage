@@ -31,10 +31,13 @@
      short on purpose: on Progress at every width, and on the Knowledge Record
      and True Storage on a phone, a header tab button sits right under the top
      centre (measured 2026-11-08), and a 44px tab would bury it.
-   - A link to the page it is ON still goes there. Progress reads its tab and
-     ?date=/&dl= once, at mount, so a link differing from the current address
-     only in its #hash would change nothing on screen. Such a click sets the
-     address and reloads — exactly what arriving from another page does.
+   - A link to the page it is ON goes there IN PLACE, without loading the
+     page again (the user's 2026-12-04 request: "when I'm already on the page
+     … just take me there not reload again"). The panel shuts and
+     TrackPageNav.go (page-nav.js) hands the address to the page, which shows
+     what a fresh load there would. A page that cannot (still mounting, or a
+     `?…` it reads only at load) is reloaded at that address, which is what
+     every such click did before.
    - Escape closes it only when nothing above it took the key: the listener is
      on `window`, which hears a keydown after every `document` listener, and it
      skips an event already handled — the notes widget's calendar and the
@@ -113,6 +116,14 @@
         (ms ? '<div class="nts-ms-list">' + ms + '</div>'
           : '<p class="nts-empty" data-nts-ms-empty="1">No active milestone.</p>') + '</section>';
 
+      // SIR reviews due today or missed (2026-11-30): per mind map, its
+      // earliest open review when that is today or earlier, missed first.
+      // Which ones, and how a row reads, are note-to-self-core.js's.
+      var sir = M.sirHtml(M.sirReviews(slot, ds), ds, { dayLabel: dayLabel });
+      html += '<section class="nts-section" data-nts-section="sir">' +
+        '<div class="nts-label">● SIR — due today or missed</div>' +
+        (sir || '<p class="nts-empty" data-nts-sir-empty="1">No review due today.</p>') + '</section>';
+
       var forced = M.forcedHtml(M.forcedFor(slot, ds), ds, { dayLabel: dayLabel });
       html += '<section class="nts-section" data-nts-section="forced">' +
         '<div class="nts-label">★ Forced — in caution or due</div>' +
@@ -146,8 +157,7 @@
     }
   }
 
-  // A link to the page this is on, differing only in its #hash, would change
-  // nothing on screen: set the address, then reload. See the header.
+  // A link to the page this is on is followed in place. See the header.
   function onPanelClick(e) {
     // The IN PRO block: its one button shows or hides its list. The redraw
     // replaces the button, so focus is handed to the new one.
@@ -163,8 +173,17 @@
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     var url;
     try { url = new URL(a.getAttribute('href'), window.location.href); } catch (err) { return; }
-    if (url.origin !== window.location.origin) return;
-    if (url.pathname === window.location.pathname && url.search === window.location.search) {
+    if (url.origin !== window.location.origin || url.pathname !== window.location.pathname) return;
+    var Nav = window.TrackPageNav;
+    if (Nav && typeof Nav.go === 'function') {
+      e.preventDefault();
+      setOpen(false, false);
+      Nav.go(url.href);
+      return;
+    }
+    // No page-nav.js: the old way. A link differing only in its #hash would
+    // change nothing on screen, so set the address, then reload.
+    if (url.search === window.location.search) {
       e.preventDefault();
       window.location.href = url.href;
       window.location.reload();

@@ -31,6 +31,10 @@
      and work wording are TrackMilestone's; each block links to its owner's
      page in Documentations. Late and upcoming periods are left out.
 
+   - SIR REVIEWS due today or missed (2026-11-30): per mind map, its earliest
+     open review when that is today or earlier. sirReviews is the one
+     definition; each row links to the mind map in the Knowledge Record.
+
    Four rules, the same ones every read-only surface here lives under:
 
    - It is a READER. Nothing here writes anything, anywhere.
@@ -155,6 +159,71 @@
           '<span class="nts-title">' + esc(m.name || 'Untitled') + '</span>' +
           '<span class="nts-meta">' + esc(mmKindLabel(m.type)) + '</span></a>';
       }).join('') + '</div>' : '');
+  }
+
+  // ── SIR reviews due today or missed ─────────────────────────────────────
+
+  /* One row per mind map whose EARLIEST open review — not done, not skipped —
+     is dated today or before (the user's choice, 2026-11-30: "SIR reviews due
+     or missed in Note to self"). A review dated before today is MISSED; one
+     dated today is DUE. Only the earliest open one counts, because the later
+     ones move when it is done (README, "Spaced Interval Review"), so a run of
+     late reviews is one row, not five.
+
+     LIVE sessions only (TrackMilestone.liveSessions): a Procedural mind map
+     has no SIR, and its stored sessions are due nowhere — the rule the
+     Schedule's ● Learn list already reads. "Open" is the Schedule's own test
+     (`!s.done && !s.skipped`, progress.html learnLists). A session whose mind
+     map is gone has nothing to open and is left out. Missed first, oldest
+     first; ties in the Knowledge Record's stored order. Total. */
+  function sirReviews(slot, today) {
+    var M = global.TrackMilestone;
+    if (!M || !isRecord(slot) || !isDayStr(today) || !isList(slot.mms)) return [];
+    var sessions;
+    try { sessions = M.liveSessions(slot.sessions, slot.mms); } catch (e) { return []; }
+    if (!isList(sessions)) return [];
+    var order = {}, byId = {};
+    slot.mms.forEach(function (m, i) {
+      if (isRecord(m) && m.id != null && !(String(m.id) in byId)) { byId[String(m.id)] = m; order[String(m.id)] = i; }
+    });
+    var first = {};
+    sessions.forEach(function (s) {
+      if (!isRecord(s) || s.done || s.skipped || !isDayStr(s.date) || s.mmId == null) return;
+      var k = String(s.mmId);
+      if (!(k in byId)) return;
+      var cur = first[k];
+      var rep = typeof s.repIndex === 'number' ? s.repIndex : Infinity;
+      var curRep = cur && typeof cur.repIndex === 'number' ? cur.repIndex : Infinity;
+      if (!cur || s.date < cur.date || (s.date === cur.date && rep < curRep)) first[k] = s;
+    });
+    return Object.keys(first).filter(function (k) { return first[k].date <= today; }).map(function (k) {
+      var s = first[k];
+      return { mm: byId[k], session: s, date: s.date,
+        rep: typeof s.repIndex === 'number' ? s.repIndex : null, missed: s.date < today };
+    }).sort(function (a, b) {
+      return a.date < b.date ? -1 : a.date > b.date ? 1 : order[String(a.mm.id)] - order[String(b.mm.id)];
+    });
+  }
+
+  /* The rows, each a link to its mind map in the Knowledge Record — the IN PRO
+     link (`mmHref`), because a review is done there, with +Lin. `T1`…`T5` is
+     the review's place in the run, the Schedule's own badge. `opts.dayLabel`
+     as forcedHtml's. Returns '' when there is nothing. */
+  function sirHtml(list, today, opts) {
+    var o = opts || {};
+    var label = typeof o.dayLabel === 'function' ? o.dayLabel : function (ds) { return String(ds); };
+    if (!isList(list)) return '';
+    return list.filter(function (r) { return isRecord(r) && isRecord(r.mm); }).map(function (r) {
+      var stage = typeof r.rep === 'number' && isFinite(r.rep) ? 'T' + (r.rep + 1) : 'SIR';
+      var meta = stage + ' · ' + (r.missed ? 'missed · due ' + shortDay(r.date, today) : 'due today');
+      var tip = (r.missed ? 'Missed — this review was due ' + label(r.date) : 'This review is due today') +
+        '\nOpen in the Knowledge Record';
+      return '<a class="nts-row is-sir' + (r.missed ? ' is-missed' : '') + '" href="' + esc(mmHref(r.mm)) +
+        '" data-nts-sir="' + esc(r.mm.id) + '" title="' + esc(tip) + '">' +
+        '<span class="nts-mark" aria-hidden="true">' + (r.missed ? '!' : '↻') + '</span>' +
+        '<span class="nts-title">' + esc(r.mm.name || 'Untitled') + '</span>' +
+        '<span class="nts-meta">' + esc(meta) + '</span></a>';
+    }).join('');
   }
 
   // ── ★ Forced ─────────────────────────────────────────────────────────────
@@ -341,6 +410,7 @@
     overdueDeadlines: overdueDeadlines, forcedFor: forcedFor, forcedCount: forcedCount,
     forcedHtml: forcedHtml, questHtml: questHtml,
     activeMilestones: activeMilestones, milestoneHref: milestoneHref, milestonesHtml: milestonesHtml,
-    inProMms: inProMms, mmHref: mmHref, mmKindLabel: mmKindLabel, inProHtml: inProHtml
+    inProMms: inProMms, mmHref: mmHref, mmKindLabel: mmKindLabel, inProHtml: inProHtml,
+    sirReviews: sirReviews, sirHtml: sirHtml
   };
 })(window);
