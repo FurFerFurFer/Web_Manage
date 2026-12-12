@@ -12,7 +12,7 @@
   <script src="scripts/schema.js?v=12"></script>
   <script src="scripts/safety-copies.js?v=1"></script>
   <script src="scripts/milestone-core.js?v=4"></script>
-  <script src="scripts/kolb-core.js?v=1"></script>
+  <script src="scripts/kolb-core.js?v=2"></script>
   <script src="scripts/graph-layout.js?v=1"></script>
   <script src="scripts/true-storage-core.js?v=3"></script>
   <script src="scripts/source-dump-core.js?v=4"></script>
@@ -507,7 +507,7 @@
               </div>
               {activeChange.experiment&&(
                 <div className="mb-2">
-                  <div className="text-xs text-yellow-400 mb-0.5 font-bold">EXPERIMENT</div>
+                  <div className="text-xs text-yellow-400 mb-0.5 font-bold">PREDICTION</div>
                   <div className="text-xs text-yellow-100">{activeChange.experiment}</div>
                 </div>
               )}
@@ -1037,15 +1037,15 @@
               ))}
             </div>)}
             {step===4&&(<div className="space-y-4">
-              <div className="text-xs font-bold text-emerald-300">STEP 4 — EXPERIMENT & MG</div>
-              {(()=>{const latestExp=TrackKolb.latestExperiment(kolbs,mmId);const mgFocus=mmOptions.find(m=>m.id===mmId)?.currentMG||"";return(latestExp||mgFocus)&&(<div className="space-y-2 pb-1">{latestExp&&(<div className="bg-gray-900 border border-yellow-900 rounded px-3 py-2"><div className="text-[10px] text-gray-500 mb-1">LATEST EXPERIMENT</div><div className="text-xs text-yellow-200 whitespace-pre-wrap">{latestExp}</div></div>)}{mgFocus&&(<div className="bg-gray-900 border border-emerald-900 rounded px-3 py-2"><div className="text-[10px] text-gray-500 mb-1">MG FOCUS</div><div className="text-xs text-emerald-400 whitespace-pre-wrap">{mgFocus}</div></div>)}</div>);})()}
+              <div className="text-xs font-bold text-emerald-300">STEP 4 — PREDICTION & MG</div>
+              {(()=>{const latestExp=TrackKolb.latestExperiment(kolbs,mmId);const mgFocus=mmOptions.find(m=>m.id===mmId)?.currentMG||"";return(latestExp||mgFocus)&&(<div className="space-y-2 pb-1">{mgFocus&&(<div data-kolb-context="mg" className="bg-gray-900 border border-emerald-900 rounded px-3 py-2"><div className="text-[10px] text-gray-500 mb-1">MG FOCUS</div><div className="text-xs text-emerald-400 whitespace-pre-wrap">{mgFocus}</div></div>)}{latestExp&&(<div data-kolb-context="prediction" className="bg-gray-900 border border-yellow-900 rounded px-3 py-2"><div className="text-[10px] text-gray-500 mb-1">LATEST PREDICTION</div><div className="text-xs text-yellow-200 whitespace-pre-wrap">{latestExp}</div></div>)}</div>);})()}
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-bold text-yellow-400">4.1 EXPERIMENT</span>
+                  <span className="text-xs font-bold text-yellow-400">4.1 PREDICTION</span>
                   <span className="text-xs text-gray-500">— actions to test</span>
                 </div>
                 <textarea value={form.experiments} onChange={e=>f(e.target.value,"experiments")} rows={3}
-                  className="w-full bg-gray-800 border border-yellow-700 rounded px-3 py-2 text-white text-xs resize-none" placeholder="List solutions / actions to experiment on..."/>
+                  className="w-full bg-gray-800 border border-yellow-700 rounded px-3 py-2 text-white text-xs resize-none" placeholder="List your predictions — solutions / actions to test..."/>
               </div>
               <div>
                 <div className="flex items-center gap-2 mb-1">
@@ -1550,7 +1550,7 @@
                     <div className="text-xs text-gray-500 mb-1">{c.date}</div>
                     {c.experiment&&(
                       <div className="mb-1">
-                        <div className="text-xs text-yellow-400 font-bold mb-0.5">EXPERIMENT</div>
+                        <div className="text-xs text-yellow-400 font-bold mb-0.5">PREDICTION</div>
                         <div className="text-xs text-yellow-100 bg-gray-900 border border-yellow-900 rounded px-2 py-1">{c.experiment}</div>
                       </div>
                     )}
@@ -1582,7 +1582,7 @@
                     <div className="mt-2 pt-2 border-t border-gray-800 space-y-2">
                       {k.experiments&&(
                         <div>
-                          <div className="text-xs text-yellow-400 font-bold mb-0.5">4.1 EXPERIMENT</div>
+                          <div className="text-xs text-yellow-400 font-bold mb-0.5">4.1 PREDICTION</div>
                           <div className="text-xs text-yellow-100">{k.experiments}</div>
                         </div>
                       )}
@@ -2148,9 +2148,9 @@
           </div>
 
           <div className="mb-6">
-            <div className="text-xs font-bold text-emerald-300 mb-2 tracking-widest">STEP 4 — EXPERIMENT & MG</div>
+            <div className="text-xs font-bold text-emerald-300 mb-2 tracking-widest">STEP 4 — PREDICTION & MG</div>
             <div className="mb-3">
-              <label className="text-xs text-yellow-400 font-bold block mb-1">4.1 EXPERIMENT</label>
+              <label className="text-xs text-yellow-400 font-bold block mb-1">4.1 PREDICTION</label>
               <textarea value={form.experiments||""} onChange={e=>f(e.target.value,"experiments")} rows={3}
                 className="w-full bg-gray-800 border border-yellow-700 rounded px-3 py-2 text-white text-xs resize-none" placeholder="Actions/solutions to test..."/>
             </div>
@@ -4772,8 +4772,8 @@
   <script src="scripts/notes-core.js?v=4"></script>
   <script src="scripts/journey-core.js?v=2"></script>
   <script src="scripts/journey-book.js?v=2"></script>
-  <script src="scripts/notes-widget.js?v=8"></script>
+  <script src="scripts/notes-widget.js?v=9"></script>
   <script src="scripts/note-to-self.js?v=6"></script>
-  <script src="scripts/search.js?v=5"></script>
+  <script src="scripts/search.js?v=6"></script>
 </body>
 </html>

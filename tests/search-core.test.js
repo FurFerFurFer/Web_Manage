@@ -259,6 +259,19 @@ test('Kolbs and MG changes live under their mind map; KOLB, MG → TIMELINE and 
   assert.equal(S.node(ix, 'kolb:12').href, 'sir-ks02.html#kolb');
 });
 
+test('a Kolb\'s step-4 answer and its MG change\'s copy are both found as Prediction — the user\'s word, 2026-12-12', () => {
+  const ix = build({
+    mms: [mm(1, 'Swim')],
+    kolbs: [{ id: 10, mmId: 1, date: '2026-03-01', experience: 'first lap', experiments: 'breathe every third stroke', mgAdd: 'breathe late' }],
+    mgChanges: [{ id: 20, mmId: 1, kolbId: 10, date: '2026-03-01', oldMG: '(none)', newMG: 'breathe late', experiment: 'breathe every third stroke' }]
+  });
+  assert.deepEqual(S.node(ix, 'kolb:10').fields.map(f => [f.label, f.text]),
+    [['Experience', 'first lap'], ['Prediction', 'breathe every third stroke'], ['MG add', 'breathe late']],
+    'the stored key is still `experiments`; only its name on screen changed');
+  assert.deepEqual(S.node(ix, 'mg:20').fields.map(f => [f.label, f.text]),
+    [['New MG', 'breathe late'], ['Was', '(none)'], ['Prediction', 'breathe every third stroke']]);
+});
+
 test('BIGGER PARENTS FIRST is measured where a thing lives — a tab that also lists it never lifts it', () => {
   const ix = build({
     mms: [mm(1, 'Chem'), mm(2, 'Organic', { parentIds: [1] }), mm(3, 'Alkanes', { parentIds: [2] })],

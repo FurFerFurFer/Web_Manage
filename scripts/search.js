@@ -26,7 +26,7 @@
     ['TrackFiles', 'scripts/files-core.js?v=6'],
     ['TrackSourceDump', 'scripts/source-dump-core.js?v=4'],
     ['TrackProject', 'scripts/project-core.js?v=2'],
-    ['TrackSearch', 'scripts/search-core.js?v=4'],
+    ['TrackSearch', 'scripts/search-core.js?v=5'],
     ['TrackSearchView', 'scripts/search-view.js?v=4']
   ];
 

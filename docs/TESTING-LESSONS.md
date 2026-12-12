@@ -334,6 +334,11 @@ all **43 suites** in **16 minutes** again: 694 main browser cases, 4 Firebase co
 18 search cases and the new `page-nav-browser` (9); `search-core` had 22. The second run at that
 speed, so the compiled-page cache's effect on run time is now two runs, not one.
 
+On December 12 (17:28–17:44, on the charger with no suspend in the journal, the tree's code
+md5-identical before and after) Kolb step 4 renamed to Prediction passed all **43 suites** in
+**16 minutes**: 697 main browser cases (three new), 4 Firebase conflict cases, 18 search and 9
+same-page; `search-core` had 23. The third run at that speed.
+
 The paragraph `AGENTS.md` carried until 2026-11-10, verbatim. `AGENTS.md` now keeps only
 the totals; append later timings here.
 

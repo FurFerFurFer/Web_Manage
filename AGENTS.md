@@ -246,7 +246,7 @@ surface in the left column, read its file in full.**
 | `refSchedules`, timetable classes, `::: track-schedule` | `docs/contracts/timetable.md` |
 | Quest keys on a goal node, `track_quest_routine_ticks`, the Quest tab | `docs/contracts/quests.md` |
 | Milestones (overdue, `slips`, date inputs), Procedural mind maps and SIR, mind-map targets, `strat`, SRCH → DIRECTORY, `parentIds` moves | `docs/contracts/milestones-mindmaps.md` |
-| `dateNotes` and Journal tags, `kolbDrafts`, the notes widget, the Journey book, the Note to self pop-up | `docs/contracts/notes-journal.md` |
+| `dateNotes` and Journal tags, `kolbDrafts`, Kolb step 4's words, the notes widget, the Journey book, the Note to self pop-up | `docs/contracts/notes-journal.md` |
 | `trueStorages`, `sourceDumps`, either Source Dump page, **any walk over a parent/child graph or goal links**, the canvas layout | `docs/contracts/storages-source-dumps.md` |
 | `styles.css`, colour in a React page, `ACCENT`, the phone layout, touch reveal, `track_theme`, `track_home_cal_hidden` | `docs/contracts/appearance.md` |
 | A control that deletes or clears, a `window.confirm`, a `✕` or toggle-off | `docs/contracts/destructive-controls.md` |
@@ -715,11 +715,11 @@ it describes. **Read it when you need it**: to audit what was verified and when,
 work in an area whose entry records a defect or a known gap, or to check whether something
 is covered by a test or only by code reading. A new entry is appended there, not here.
 
-What a passing run looks like, as of 2026-12-04: `node tests/run.js`, **43 suites** —
+What a passing run looks like, as of 2026-12-12: `node tests/run.js`, **43 suites** —
 `calendar-core`, `schema`, `notes-core` and `note-to-self-core` swept under five timezones
 with identical results, nineteen more offline suites once each, then **4 synthetic Firebase
-conflict cases**, **694 main browser**, **18 search** and **9 same-page subtests** in headless Chrome.
-The whole run took 21 to 61 minutes before the compiled-page cache, 16 after it (two runs); per-suite counts and the measured timings are in
+conflict cases**, **697 main browser**, **18 search** and **9 same-page subtests** in headless Chrome.
+The whole run took 21 to 61 minutes before the compiled-page cache, 16 after it (three runs); per-suite counts and the measured timings are in
 `docs/TESTING-LESSONS.md` ("Baseline and run-time history").
 
 Still unverified, across everything: real touch hardware, the live Firebase project, real

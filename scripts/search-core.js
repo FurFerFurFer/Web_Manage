@@ -351,7 +351,7 @@
         title: 'MG · ' + (firstLine(g.newMG, 70) || '(blank)'),
         meta: str(g.date) + (str(g.oldMG) ? ' · was ' + firstLine(g.oldMG, 40) : ''),
         href: isId(g.mmId) ? 'sir-ks02.html?mm=' + enc(g.mmId) : 'sir-ks02.html#mg',
-        fields: [{ label: 'New MG', text: g.newMG }, { label: 'Was', text: g.oldMG }, { label: 'Experiment', text: g.experiment }]
+        fields: [{ label: 'New MG', text: g.newMG }, { label: 'Was', text: g.oldMG }, { label: 'Prediction', text: g.experiment }]
       });
       link(mmParent(g.mmId, 'tab:ks:mg:timeline'), key);
       link('tab:ks:mg:timeline', key, true);

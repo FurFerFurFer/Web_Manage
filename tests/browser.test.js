@@ -14137,6 +14137,39 @@ test('browser suites', skipUnlessChrome, async t => {
     await page.close();
   });
 
+  // The user's word of 2026-12-12: step 4's first answer is a PREDICTION, and
+  // the mind map's MG focus comes first with the latest prediction UNDER it.
+  await t.test('KOLBS: step 4 says Prediction, and shows the MG focus with the latest prediction under it', async () => {
+    const page = await openKolbs('index.html', KOLB_SEED({
+      kolbs: [F.kolb(301, '2026-03-05', { mmId: 16, experience: 'the oldest one', level: '5', experiments: 'count the beats' }),
+        F.kolb(302, '2026-03-09', { experience: 'the newest one' }),
+        F.kolb(303, '2026-03-07', { mmId: 17, experience: 'the middle one', mgAdd: 'old mg', level: '2' })],
+      kolbDrafts: [{ id: 'kd-1', createdAt: F.localTs(2026, 3, 8), updatedAt: F.localTs(2026, 3, 8), mmId: 16, experience: 'a gig' }]
+    }));
+    await openKolbRow(page, 'kdraft:kd-1');
+    const before = await page.evaluate(K_RAW);
+    const context = await page.evaluate(function () {
+      return Array.prototype.map.call(document.querySelectorAll('[data-nw-kolb-context]'), function (l) {
+        return [l.getAttribute('data-nw-kolb-context'), l.textContent, l.nextElementSibling.textContent];
+      });
+    });
+    assert.deepEqual(context, [['mg', 'MG focus', 'lift earlier'], ['prediction', 'Latest prediction', 'count the beats']],
+      'the MG focus first, the latest prediction under it');
+    const form = await page.evaluate(function () {
+      var f = document.querySelector('[data-nw-kolb-form="kdraft:kd-1"]');
+      var ta = f.querySelector('[data-nw-kolb-field="experiments"]');
+      return { step: f.querySelector('[data-nw-kolb-step="4"]').textContent,
+        label: f.querySelector('label[for="' + ta.id + '"]').textContent, text: f.innerText };
+    });
+    assert.equal(form.step, 'Step 4 — Prediction & MG');
+    assert.equal(form.label, '4.1 Prediction — actions to test');
+    assert.doesNotMatch(form.text, /experiment/i, 'the old word is nowhere on the form');
+    await sleep(300);
+    assert.equal(await page.evaluate(K_RAW), before, 'opening writes nothing');
+    assert.deepEqual(realErrors(page), []);
+    await page.close();
+  });
+
   await t.test('KOLBS: Done for a mind map still stored in SIR asks first; Cancel writes nothing, OK deletes its sessions', async () => {
     const page = await openKolbs('index.html', KOLB_SEED({
       kolbDrafts: [{ id: 'kd-1', createdAt: F.localTs(2026, 3, 8), updatedAt: F.localTs(2026, 3, 8), mmId: 11, experience: 'on Beta' }]
@@ -16892,6 +16925,63 @@ test('browser suites', skipUnlessChrome, async t => {
     };
     assert.equal(await streakOf([reset]), null, 'a day holding only a reset is no streak day');
     assert.equal(await streakOf([advance]), '1', 'the guard: an advance on the same day still counts');
+  });
+
+  /* The user's word of 2026-12-12: Kolb step 4's first answer is a PREDICTION —
+     on every surface, and for every Kolb already saved, because the label is
+     drawn and only the stored keys (`experiments`, an MG change's
+     `experiment`) keep the old name. At step 4 the mind map's MG focus comes
+     first, with the latest prediction UNDER it. */
+  const predictionDb = () => {
+    const db = p17KolbDb();
+    const s = db.slots[0];
+    s.mms = s.mms.map(m => m.id === 16 ? Object.assign({}, m, { currentMG: 'lift earlier' }) : m);
+    s.kolbs = [F.kolb(301, '2026-10-01', { mmId: 16, experience: 'a gig', level: '4', experiments: 'count the beats', mgAdd: 'lift earlier' })];
+    s.mgChanges = [{ id: 302, mmId: 16, kolbId: 301, oldMG: '(none)', newMG: 'lift earlier', experiment: 'count the beats', date: '2026-10-01' }];
+    return db;
+  };
+  const BODY_TEXT = function () { return document.body.innerText; };
+
+  await t.test('PREDICTION: the Kolb form puts the latest prediction under the MG focus, and a saved Kolb and its MG change say Prediction', async tc => {
+    const page = await openHere(tc, 'sir-ks02.html', { db: predictionDb(), hash: withQuery('?mm=16', '#ks03') });
+    await page.waitFor(function () { return !!document.querySelector('[data-mm-mode="mg"]'); }, { message: "Theta's panel" });
+    await page.evaluate(CLICK_SEL, '[data-mm-mode="mg"]');
+    await page.waitFor(function () { return !!document.querySelector('[data-mm-new-kolb]'); }, { message: 'the MG mode' });
+    await page.evaluate(CLICK_SEL, '[data-mm-new-kolb]');
+    for (let i = 0; i < 3; i++) {
+      await page.waitFor(function () { return !!document.querySelector('[data-kolb-next]'); }, { message: 'Kolb step ' + (i + 1) });
+      await page.evaluate(CLICK_SEL, '[data-kolb-next]');
+    }
+    await page.waitFor(function () { return !!document.querySelector('[data-kolb-save]'); }, { message: 'the Kolb SAVE step' });
+    const boxes = await page.evaluate(function () {
+      return Array.prototype.map.call(document.querySelectorAll('[data-kolb-context]'), function (b) {
+        return [b.getAttribute('data-kolb-context'), b.firstElementChild.textContent, b.lastElementChild.textContent];
+      });
+    });
+    assert.deepEqual(boxes, [['mg', 'MG FOCUS', 'lift earlier'], ['prediction', 'LATEST PREDICTION', 'count the beats']],
+      'the MG focus first, the latest prediction under it');
+    const text = await page.evaluate(BODY_TEXT);
+    assert.match(text, /STEP 4 — PREDICTION & MG/);
+    assert.match(text, /4\.1 PREDICTION/, 'the form, and the saved Kolb under KOLB HISTORY');
+    assert.match(text, /^PREDICTION$/m, 'the MG change in the MG history');
+    assert.doesNotMatch(text, /experiment/i, 'the old word is nowhere on the page');
+    assert.equal(await page.evaluate(function () {
+      return Array.prototype.filter.call(document.querySelectorAll('textarea'), function (t) { return /experiment/i.test(t.placeholder); }).length +
+        ':' + !!document.querySelector('textarea[placeholder^="List your predictions"]');
+    }), '0:true', 'and in no hint inside a field');
+    assert.deepEqual(realErrors(page), []);
+  });
+
+  await t.test('PREDICTION: editing a saved Kolb on the KOLB tab says Prediction', async tc => {
+    const page = await openHere(tc, 'sir-ks02.html', { db: predictionDb(), hash: '#kolb' });
+    await page.waitFor(function () { return !!document.querySelector('[data-kolb-row="301"]'); }, { message: 'Kolb 301 on the KOLB tab' });
+    await page.evaluate(CLICK_SEL, '[data-kolb-row="301"]');
+    await page.waitFor(function () { return !!document.querySelector('[data-kolb-edit-save]'); }, { message: "Kolb 301's edit view" });
+    const text = await page.evaluate(BODY_TEXT);
+    assert.match(text, /STEP 4 — PREDICTION & MG/);
+    assert.match(text, /4\.1 PREDICTION/);
+    assert.doesNotMatch(text, /experiment/i, 'the old word is nowhere on the page');
+    assert.deepEqual(realErrors(page), []);
   });
 
   await t.test('local dates: Home names both exports after the local day before midnight in UTC-11', async tc => {

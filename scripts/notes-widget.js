@@ -654,15 +654,22 @@
     step(3);
     KC.TEXT_FIELDS.filter(function (f) { return f.step === 3; }).forEach(textField);
     step(4);
-    // What the Kolb form shows before step 4's answers: the latest experiment
-    // and the mind map's MG focus. A new Kolb only, as there.
+    // What the Kolb form shows before step 4's answers: the mind map's MG
+    // focus, and UNDER it the latest prediction (the user's order, 2026-12-12).
+    // A new Kolb only, as there.
     if (draft) {
       var latest = KC.latestExperiment(kolbList(slot), current);
       var focus = current != null ? text((mmOf(slot, current) || {}).currentMG) : '';
       if (latest || focus) {
         var ctx = el('div', 'nw-kolb-context');
-        if (latest) { ctx.appendChild(el('div', 'nw-kolb-context-label', 'Latest experiment')); ctx.appendChild(el('div', 'nw-kolb-context-text', latest)); }
-        if (focus) { ctx.appendChild(el('div', 'nw-kolb-context-label', 'MG focus')); ctx.appendChild(el('div', 'nw-kolb-context-text', focus)); }
+        var context = function (kind, label, words) {
+          var l = el('div', 'nw-kolb-context-label', label);
+          l.setAttribute('data-nw-kolb-context', kind);
+          ctx.appendChild(l);
+          ctx.appendChild(el('div', 'nw-kolb-context-text', words));
+        };
+        if (focus) context('mg', 'MG focus', focus);
+        if (latest) context('prediction', 'Latest prediction', latest);
         form.appendChild(ctx);
       }
     }

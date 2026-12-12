@@ -3,7 +3,7 @@
 Track is a personal learning-progress system built around three connected frameworks:
 
 - **Marginal Gains (MG):** record and review small improvements.
-- **Kolb's Learning Cycle:** capture experience, reflection, concepts, and experiments.
+- **Kolb's Learning Cycle:** capture experience, reflection, concepts, and predictions.
 - **Spaced Interval Review (SIR):** schedule repeated reviews to retain learned material.
 
 The application also combines hierarchical goals, milestones, routines, supporting actions, source material, calendar scheduling, streaks, notes, and multiple isolated workspaces.
@@ -440,11 +440,19 @@ included: a new Kolb's form stays open, and an edit stays marked unsaved.
 
 **What a save, an edit and a reset store has one definition**, `scripts/kolb-core.js`
 (`window.TrackKolb`): the KOLB form's SAVE, the KOLB tab's `SAVE CHANGES`, the reset plan and
-its prompt, and the latest-experiment line are delegates to it, pinned offline against verbatim
+its prompt, and the latest-prediction line are delegates to it, pinned offline against verbatim
 copies of the code they replaced. The notes widget's **Kolbs** tab (see "Floating notes")
 writes Kolbs through the same functions, so a Kolb written or edited there is the same record
 the KOLB tab shows. Both use the device’s local calendar day for a new Kolb and its
 associated MG and LIN changes. The MG timeline groups changes into Monday–Sunday ISO weeks.
+
+**Step 4 is Prediction & MG** (the user's word of 2026-12-12; it used to say "Experiment").
+Its first answer, **4.1 Prediction**, is shown as Prediction everywhere a Kolb is drawn — the
+Kolb form, the KOLB tab and its edit view, the MG history and MG → TIMELINE, the notes
+widget's Kolbs tab and Universal Search — and so for every Kolb ever saved, because the word
+is drawn, not stored: the stored keys keep their old names (`experiments` on a Kolb or draft,
+`experiment` on an MG change). For a new Kolb, step 4 first shows the mind map's **MG focus**,
+then the **latest prediction** under it, then 4.1 Prediction and 4.2 MG add.
 
 ### Spaced Interval Review
 

@@ -115,7 +115,10 @@ perform ─► Kolb ─► MG (new focus) ─► practise with that focus ─►
    and why you acted that way.
 3. **Abstract** — the habits or beliefs behind it, and where the same pattern shows up
    elsewhere.
-4. **Experiment & MG** — what to try, and the **MG**.
+4. **Prediction & MG** — the current **MG focus** first, then the **prediction**, then the
+   new **MG**. The user renamed this step from "Experiment" on 2026-12-12, for every Kolb past
+   and future, and asked for the prediction to sit under the MG focus; never call it
+   "experiment" in anything the user reads.
 
 **An MG is the change of focus that a reflected experience produces.** The app stores each
 one as *old focus → new focus*. It is the focus the user will practise **no matter what**: it

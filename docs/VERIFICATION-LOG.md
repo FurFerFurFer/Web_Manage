@@ -6444,3 +6444,47 @@ the user approved with "yes go").
   the page — NOTES Proposal 24), and a jump while a Documentations page has an unsaved edit in
   flight (each page's own setters are used, the same as its sidebar click, but no case types and
   then jumps).
+
+## 2026-12-12 — Kolb step 4: "Experiment" becomes Prediction, the latest prediction under the MG focus
+
+The user's request: "in ALL kolb or any thing that is based on kolb change "experiment" to
+"Prediction" including all the past and previous kolb and future ones and the format too AND
+rearrange Prediction to go UNDER MG focus". A plan was shown first and approved with "go". Two
+readings were stated in it: the stored keys keep their names (the word is drawn, so every past
+Kolb shows the new one), and "under MG focus" means the step-4 box labelled MG FOCUS comes first
+with LATEST PREDICTION under it.
+
+- **What changed.** Every on-screen "Experiment" on a Kolb surface now says Prediction:
+  `kolb-core.js` `STEPS[3].title` and the `experiments` field's `label` / `short` (so the notes
+  widget's Kolbs tab and search's Kolb fields follow); `search-core.js`'s MG-change field;
+  `sir-ks02.html`'s Kolb form (step title, 4.1 label, the hint now "List your predictions —
+  solutions / actions to test..."), its MM panel's MG history and KOLB HISTORY cards, MG →
+  TIMELINE's pinned card, and the KOLB tab's edit view. Step 4's two boxes swapped in KS02 and
+  in the widget, with hooks `data-kolb-context` and `data-nw-kolb-context` (`mg`, `prediction`).
+  No stored key, writer or id changed (`experiments`, an MG change's `experiment`,
+  `latestExperiment` all keep their names). `?v=`: `kolb-core.js` 2, `notes-widget.js` 9,
+  `search.js` 6, `search-core.js` 5.
+- **New cases.** Browser: `KOLBS: step 4 says Prediction, and shows the MG focus with the latest
+  prediction under it`; `PREDICTION: the Kolb form puts the latest prediction under the MG focus,
+  and a saved Kolb and its MG change say Prediction`; `PREDICTION: editing a saved Kolb on the
+  KOLB tab says Prediction`. Offline: `search-core`'s `a Kolb's step-4 answer and its MG change's
+  copy are both found as Prediction`.
+- **Fail-first**, five scratch trees (`TRACK_TEST_ROOT`, `tests/` copied, the doctored file's
+  folder copied, each byte-different from the repository in that one file), the three browser
+  cases run alone through a task-owned preload that proxies the `TestContext`:
+  D1 KS02's boxes back in the old order — only the KS02 form case failed, on "the MG focus
+  first, the latest prediction under it". D2 the widget's order reversed — only the widget case,
+  same message. D3 `kolb-core.js`'s words back to Experiment — the widget case (on the step
+  title) and the offline search case; both KS02 cases passed (KS02 spells its own labels). D4
+  KS02's own labels back to EXPERIMENT, order kept — both KS02 cases (the box tuple's label, and
+  `/STEP 4 — PREDICTION & MG/`); the widget case passed. D5 `search-core.js`'s MG-change label
+  back — only the offline search case. The real tree passed all four.
+- **The full run.** `node tests/run.js` in the working tree passed **all 43 suites**: four swept
+  in five timezones, nineteen offline once (`search-core` 23), 4 of 4 Firebase conflict cases,
+  **697 of 697 main browser cases**, 18 of 18 search and 9 of 9 same-page — 0 failed, cancelled,
+  skipped or todo (plan counts read: `1..4`, `1..697`, `1..18`, `1..9`, `search-core` `1..23`).
+  17:28–17:44 Bangkok time, on the charger (watched throughout), no suspend in the journal; the
+  md5 of every `.html`, script, style and test file was identical before and after, HEAD
+  `60024ef` at both ends. All scripts passed `node --check`; `git diff --check` was clean.
+- **Not verified:** a real iPad or phone, Safari, MG → TIMELINE's pinned card in a browser (it
+  needs a hover or pin on the timeline; changed by code and checked by reading only).

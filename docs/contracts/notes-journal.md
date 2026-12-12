@@ -1,7 +1,7 @@
 # Contract: notes, Journal, Kolb drafts, Journey and Note to self
 
 **Mandatory rules, with the same authority as `AGENTS.md`.** Read this file before changing
-anything it covers: `dateNotes` and its tags and lock, `kolbDrafts`, the Journey book, and the Note to self pop-up.
+anything it covers: `dateNotes` and its tags and lock, `kolbDrafts`, Kolb step 4 (Prediction) on every surface, the Journey book, and the Note to self pop-up.
 
 Moved out of `AGENTS.md` on 2026-11-10, word for word and with nothing deleted, because
 `AGENTS.md` had reached 174KB and is loaded into every agent session. A phrase such as
@@ -34,6 +34,11 @@ A written day's record may carry `tag`: `cleared` or `eternal`. Red **`unclear` 
 - An emptied field DELETES its key and an unlinked draft has no `mmId` (absence is the default, nothing behind it). A Kolb's mind-map `<select>` holds indexes into `choices`, never ids.
 - `Discard` asks, except for a draft never stored with nothing typed. Deleting or duplicating a Kolb is not offered in the widget (NOTES Proposal 19).
 - The widget and Knowledge Record pass the same local calendar day to the Kolb writer for the new Kolb and its associated MG and LIN records. An edit to an existing Kolb keeps its recorded day.
+
+**Step 4's first answer is called PREDICTION on screen, and is stored as `experiments`** (the user's word of 2026-12-12; an MG change's copy is still `experiment`). Two rules follow:
+
+- **The word is drawn, never stored.** Every surface that shows the field — KS02's Kolb form, KOLB tab, edit view, MG history and MG → TIMELINE, the widget's Kolbs tab (from `TrackKolb.STEPS` / `TEXT_FIELDS`), and Universal Search — writes "Prediction", so every Kolb already saved shows it too. Do NOT rename the stored keys: that is a migration of every Kolb, draft and MG change (gated on `schemaVersion`), and an older export or a device still on the old version would lose the field. No user-visible text may say "experiment"; the browser cases `PREDICTION: …` and `KOLBS: step 4 says Prediction …` fail on it.
+- **At step 4 of a new Kolb or a draft, the mind map's MG focus comes FIRST and the latest prediction UNDER it** (`data-kolb-context` in KS02, `data-nw-kolb-context` in the widget, in that order), then 4.1 Prediction, then 4.2 MG add.
 
 The **Journey book** (`journey-book.js`, the user's 2026-10-22 request) binds every Eternal Journal day into a full-screen, read-only book opened from the Journal tab. Nine rules follow, and the first two are the load-bearing ones:
 

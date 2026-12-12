@@ -3,7 +3,7 @@
    Kolb draft is (window.TrackKolb).
 
    A Kolb is one reflection on an experience (docs/CONCEPTS.md, "Kolb → MG"):
-   experience, reflection, abstract, then an experiment and an MG. Saving one
+   experience, reflection, abstract, then a prediction and an MG. Saving one
    is not a single-record write. On a Procedural mind map it also
 
      - logs an MG change (`mgChanges`) and makes it the mind map's currentMG,
@@ -80,11 +80,17 @@
   // The questions, in the Knowledge Record's own words and order (its Kolb
   // form's steps). `short` names a field where there is no room for the
   // question — a Send menu, a toast.
+  //
+  // Step 4's first answer is shown as PREDICTION (the user's word since
+  // 2026-12-12) but stored as `experiments`, and an MG change keeps the copy
+  // it logged as `experiment`. Only the words on screen changed: renaming the
+  // stored keys would be a migration of every Kolb, draft and MG change, and an
+  // older export or another device on the old version would lose the field.
   var STEPS = Object.freeze([
     Object.freeze({ n: 1, title: 'Experience' }),
     Object.freeze({ n: 2, title: 'Reflection' }),
     Object.freeze({ n: 3, title: 'Abstract' }),
-    Object.freeze({ n: 4, title: 'Experiment & MG' })
+    Object.freeze({ n: 4, title: 'Prediction & MG' })
   ]);
   var TEXT_FIELDS = Object.freeze([
     { key: 'experience', step: 1, label: 'What experience to reflect on?', short: 'Experience', rows: 3 },
@@ -96,7 +102,7 @@
     { key: 'whyActed', step: 2, label: 'Why did you act that way?', short: 'Why you acted', rows: 2 },
     { key: 'habits', step: 3, label: 'Habits/beliefs/tendencies?', short: 'Habits', rows: 3 },
     { key: 'otherParts', step: 3, label: 'Similar patterns elsewhere?', short: 'Elsewhere', rows: 2 },
-    { key: 'experiments', step: 4, label: '4.1 Experiment — actions to test', short: 'Experiment', rows: 3 },
+    { key: 'experiments', step: 4, label: '4.1 Prediction — actions to test', short: 'Prediction', rows: 3 },
     { key: 'mgAdd', step: 4, label: '4.2 MG add — the actual marginal gain', short: 'MG add', rows: 3 }
   ].map(Object.freeze));
   var TEXT_KEYS = TEXT_FIELDS.map(function (f) { return f.key; });
@@ -142,8 +148,9 @@
       .map(function (x) { return x.k; });
   }
 
-  // The latest experiment the Kolb form shows at step 4: of the mind map's
-  // Kolbs, or of every Kolb when none is chosen. The original sorted by
+  // The latest prediction (`experiments`) the Kolb form shows at step 4, under
+  // the mind map's MG focus: of the mind map's Kolbs, or of every Kolb when
+  // none is chosen. The function keeps its old name. The original sorted by
   // `b.id - a.id`, and that comparison is kept exactly — a sort reads its NaN
   // (an id that is not a number) as 0, and `|| 0` only says so.
   function latestExperiment(kolbs, mmId) {
