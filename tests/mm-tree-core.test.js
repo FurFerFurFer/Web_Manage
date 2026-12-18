@@ -139,9 +139,86 @@ test('the module touches no storage and coerces no id', () => {
     'a mind-map id is compared as stored — 10 and "10" are two ids');
 });
 
-test('exports exactly the readers and the three writers', () => {
-  assert.deepEqual(Object.keys(T).sort(), ['childIndex', 'childrenOf', 'descendantIds', 'isPath', 'moveRefusal',
-    'parentsOf', 'pathTo', 'roots', 'withArranged', 'withNested', 'withPlaced']);
+test('exports the tree, Integrated branch and goal-link helpers', () => {
+  assert.deepEqual(Object.keys(T).sort(), ['childIndex', 'childrenOf', 'connectionPlan', 'descendantIds',
+    'isIntegratedRoot', 'isPath', 'leafSubgoals', 'moveRefusal', 'newParents', 'parentOptions', 'parentsOf', 'pathTo',
+    'roots', 'typePlan', 'withArranged', 'withGoal', 'withNested', 'withPlaced', 'withoutMM']);
+});
+
+const branch = () => [
+  mm(1, 'Integrated', {type:'anchor', integratedRoot:true}),
+  mm(2, 'Heading', {type:'anchor', parentIds:[1]}),
+  mm(3, 'Topic', {type:'integrated', parentIds:[2], extra:42}),
+  mm(4, 'Integrated', {type:'anchor'}),
+  mm(5, 'Outside', {parentIds:[4]}),
+  mm(6, 'Nested', {type:'integrated', parentIds:[3]})
+];
+
+test('Integrated root cannot move and no move can orphan a nested Integrated map', () => {
+  const all = branch();
+  assert.equal(T.moveRefusal(all,[1],null,4), 'root');
+  assert.equal(T.withNested(all,[1],null,4), all);
+  assert.equal(T.withPlaced(all,2,1,null,4,true), all);
+  assert.equal(T.withNested(all,[3],2,null), all);
+  assert.equal(T.withNested(all,[3],2,4), all);
+  assert.equal(T.withNested(all,[2,5],1,4), all);
+  const moved = T.withPlaced(all,3,2,1,2,true);
+  assert.deepEqual(T.childrenOf(moved,1).map(m=>m.id),[3,2]);
+  assert.equal(moved.find(m=>m.id===3).extra,42);
+});
+
+test('Integrated checks the whole incoming subtree and the entire selected group', () => {
+  const all = branch();
+  assert.equal(T.moveRefusal(all,[4],null,6), 'kind');
+  assert.equal(T.withNested(all,[4],null,6), all);
+  assert.equal(T.withPlaced(all,5,4,2,3,false), all);
+  assert.equal(T.withNested(all,[2,5],1,1), all);
+  assert.equal(T.withNested(all,[2,5],1,6), all);
+  const empty = mm(7,'Clean',{type:'anchor'});
+  const group = [...all,empty];
+  assert.equal(T.withNested(group,[7,5],null,1),group);
+  assert.deepEqual(T.withNested(group,[7],null,1).at(-1).parentIds,[1]);
+});
+
+test('Creation, type edits, connections, cycles and deletion obey the same branch rules', () => {
+  const all = branch();
+  assert.deepEqual(T.newParents(all,'integrated',[5]),[1]);
+  assert.deepEqual(T.newParents(all,'anchor',[2,4]),[2,4]);
+  assert.equal(T.newParents(all,'2',[3]),null);
+  assert.equal(T.typePlan(all,1,'1').mms,all);
+  assert.equal(T.typePlan(all,2,'1').mms,all);
+  assert.equal(T.typePlan(all,4,'integrated').mms,all);
+  assert.deepEqual(T.typePlan(all,5,'integrated').mms[4].parentIds,[4,1]);
+  assert.equal(T.connectionPlan(all,3,[2,4],[1]).mms,all);
+  assert.equal(T.connectionPlan(all,3,[],[4]).mms,all);
+  assert.equal(T.connectionPlan(all,2,[3],[]).reason,'path');
+  assert.equal(T.connectionPlan(all,3,[2],[4]).reason,'kind');
+  const diamond = T.connectionPlan(all,3,[2,1,4],[]).mms;
+  assert.deepEqual(T.withNested(diamond,[3],2,null)[2].parentIds,[1,4]);
+  assert.deepEqual(T.withoutMM(diamond,2)[1].parentIds,[1,4]);
+  assert.equal(T.withoutMM(all,1),all);
+  assert.deepEqual(T.withoutMM(all,2)[1].parentIds,[1]);
+  assert.deepEqual(T.withoutMM(all,3).at(-1).parentIds,[1]);
+});
+
+test('Only leaf subgoals are choices, a duplicate is one option and unlink deletes just the key', () => {
+  vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../scripts/milestone-core.js'),'utf8'));
+  const goals = [{id:'top',title:'Main',children:[
+    {id:'mid',title:'Middle',isSubGoal:true,children:[
+      {id:'leaf',title:'Leaf',isSubGoal:true,children:[{id:'task'}]},
+      {id:'cycle',isSubGoal:true,isLink:true,linkedTaskId:'mid'}
+    ]},
+    {id:'copy',isSubGoal:true,isLink:true,linkedTaskId:'leaf'}
+  ]},{id:'alone'}];
+  assert.deepEqual(T.leafSubgoals(goals).map(g=>g.id),['leaf']);
+  const all = branch();
+  for(const id of ['top','mid','copy','task','alone','missing']) assert.equal(T.withGoal(all,3,id,goals),all);
+  assert.equal(T.withGoal(all,5,'leaf',goals),all);
+  const linked = T.withGoal(all,3,'leaf',goals);
+  assert.equal(linked[2].integratedGoalId,'leaf');
+  assert.equal(linked[2].extra,42);
+  assert.deepEqual(T.withGoal(linked,3,null,[]),all);
+  assert.equal(all[2].integratedGoalId,undefined);
 });
 
 // ── readers ────────────────────────────────────────────────────────────────

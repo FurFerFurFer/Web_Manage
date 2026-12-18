@@ -126,6 +126,9 @@ to a past one. Each cost this project real time at least once.
   own step.
 - **A synthetic `TouchEvent` produces no click.** A real tap ends in a browser-synthesized
   click, so a case built on dispatched touches alone never exercises the bubbling path.
+- **Drive a context menu with the full right-button press and release.** Dispatching
+  `contextmenu` alone misses the `mouseup` that used to open the map in Multiverse and
+  dismiss Duplicate. Check the command after release and left-click the original too.
 - `onDragOver` sets React state and `onDrop` reads it, so a drop fired in the same
   synchronous block sees the pre-render value. Separate the `evaluate` calls and settle.
 - **When an output is padded for legibility, assert what it parses back to, never its

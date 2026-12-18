@@ -21,7 +21,8 @@ days. It is the count of them."* **MG always means Marginal Gains** — never "m
 | **Knowledge Record** | The page `sir-ks02.html`: every mind map and everything relating to it. It was the "KS02 Tracker". | the page's own **KS02** tab |
 | **KS** | "Knowledge System", the old name behind KS02 and KS03 | — |
 | **Schedule** (the page) | The page `progress.html`, called "Progress" until 2026-11-15. The user: "for this page I want schedule to be the main character" — it opens on the Schedule, and its other tabs are the four kinds of work a day holds (see "The Schedule's four kinds of work"). Lines here and in the README that still say "Progress" mean this page | the page's own **SCHEDULE** tab, which is the hour timeline alone; **PROGRESSION**, the overview of every goal under ▲ PROJECT |
-| **Declarative** / **Procedural** | The two learnable kinds of mind map. Stored as type `1` / `2`; shown as "T1" / "T2" until 2026-10-08. | SIR's review numbers T1–T5 |
+| **Declarative** / **Procedural** | Mind maps for knowledge to know or skills to practise. Stored as type `1` / `2`, shown as "T1" / "T2" until 2026-10-08. | SIR's review numbers T1–T5 |
+| **Integrated** | A mind map that belongs to the Integrated branch and can link to a leaf subgoal. | The **Integrated root**, the single heading for that branch |
 | **Phase** (S1–S4) | One step of building a mind map | an SIR review |
 | **Journal** | The notes widget's one free draft per day (`dateNotes`; its tab was called "Date") | a day note; the Journey |
 | **Journey** | The read-only book every **Eternal** Journal day is bound into, opened from the Journal tab: one day per fresh page, oldest first, turned only page by page, under the title *To myself, For myself, The Finest of FIn* (the user's words, capital I included; confirmed 2026-10-22) | the Journal, which is where days are written |
@@ -48,6 +49,11 @@ Dump).
 
   Both meanings share one arrow, and an MM can have several parents.
 - **Anchor** — a heading that groups other MMs. It has no phases and no MG.
+- **Integrated** — an MM that starts directly under the **Integrated root**. It can sit
+  deeper in the branch, among other Integrated MMs and Anchors. Every Integrated MM stays
+  connected to that root. The root itself has no parent and holds only a name and description.
+  Each Integrated MM can connect to one **leaf subgoal**, a subgoal with no subgoals of its
+  own. A task under a subgoal does not change whether it is a leaf.
 - **Declarative** — knowledge to *know*: understand it and keep it. It is built through the
   four phases S1–S4, then kept by spaced review (SIR: after 1, 3, 7, 14 and 30 days).
 - **Procedural** — an MM with a procedural application: knowledge to *do*. It is not learned
@@ -181,7 +187,7 @@ per kind:
 - ● **Learn** — mind maps to study and MGs to practise. What a milestone still needs comes first:
   - the MG of a Procedural mind map whose MG level is below the level that day's milestone asks
     for;
-  - a Declarative mind map short of its milestone;
+  - a Declarative or Integrated mind map short of its milestone,
   - the SIR reviews due that day.
 
   "That day's milestone" is the one whose dates cover the day. Example: Guitar at level 3, with

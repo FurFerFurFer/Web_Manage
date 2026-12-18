@@ -16,11 +16,11 @@
   <script src="scripts/graph-layout.js?v=1"></script>
   <script src="scripts/true-storage-core.js?v=3"></script>
   <script src="scripts/source-dump-core.js?v=4"></script>
-  <script src="scripts/mm-tree-core.js?v=2"></script>
+  <script src="scripts/mm-tree-core.js?v=3"></script>
   <script src="scripts/files-core.js?v=6"></script>
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/calendar-core.js?v=15"></script>
-  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/note-to-self-core.js?v=5"></script>
   <script src="scripts/page-nav.js?v=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -49,7 +49,7 @@
     const SD = window.TrackSourceDump;
     // The twin of sir-ks02.html's mmTypeLabel: what an MM's stored `type` is called
     // on screen. Stored values stay "anchor" / "1" / "2" (once shown as "T1" / "T2").
-    const mmTypeLabel = t => t==="anchor"?"Anchor":t==="1"?"Declarative":t==="2"?"Procedural":String(t??"");
+    const mmTypeLabel = t => t==="anchor"?"Anchor":t==="1"?"Declarative":t==="2"?"Procedural":t==="integrated"?"Integrated":String(t??"");
 
     // Same palettes as KS03, so a storage node and an MM node read as the same
     // kind of object on screen.
@@ -1604,7 +1604,7 @@
         setManualPos(slot.trueStoragePos||{});
         const visible=visibleDumps(slot.sourceDumps);
         setDumps(visible);
-        setMms(slot.mms||[]);
+        setMms((slot.mms||[]).filter(m=>!TrackMMTree.isIntegratedRoot(m)));
         setFiles(Array.isArray(slot.files)?slot.files:[]);
         loadedRef.current=true;
         try { openAddressLinks(new URLSearchParams(location.search),slot,visible,1); } catch {}
@@ -1724,7 +1724,7 @@
           fresh(setStorages,slot.trueStorages||[]);
           fresh(setManualPos,slot.trueStoragePos||{});
           fresh(setDumps,visibleDumps(slot.sourceDumps));
-          fresh(setMms,slot.mms||[]);
+          fresh(setMms,(slot.mms||[]).filter(m=>!TrackMMTree.isIntegratedRoot(m)));
           fresh(setFiles,Array.isArray(slot.files)?slot.files:[]);
         };
         const onStorage=e=>{ if (!e.key||e.key==='track_db') refresh(); };
@@ -2127,6 +2127,6 @@
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=9"></script>
   <script src="scripts/note-to-self.js?v=6"></script>
-  <script src="scripts/search.js?v=6"></script>
+  <script src="scripts/search.js?v=7"></script>
 </body>
 </html>

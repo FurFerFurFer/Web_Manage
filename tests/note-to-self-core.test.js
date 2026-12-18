@@ -503,7 +503,8 @@ test('mmKindLabel names a kind exactly as the Knowledge Record does', () => {
   const line = page.match(/const mmTypeLabel = (t => [^\n]*;)\n/);
   assert.ok(line, 'sir-ks02.html still defines mmTypeLabel on one line');
   const pageLabel = vm.runInThisContext('(' + line[1].replace(/;$/, '') + ')');
-  for (const t of ['anchor', '1', '2', 'x', '', null, undefined, 2]) {
+  assert.equal(M.mmKindLabel('integrated'), 'Integrated');
+  for (const t of ['anchor', '1', '2', 'integrated', 'x', '', null, undefined, 2]) {
     assert.equal(M.mmKindLabel(t), pageLabel(t), 'kind ' + JSON.stringify(t));
   }
   assert.equal(M.mmKindLabel('2'), 'Procedural');

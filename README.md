@@ -281,20 +281,29 @@ file name, the `ks02` legacy storage keys, the `.ks02-page` class and `data-tabb
 keep the old spelling, and the page's own **KS02** tab (the encoding wheel) is a different
 thing from the page and keeps its name. It currently supports:
 
-- Anchor, declarative and procedural mind maps. They are stored as types `1` and `2` and
-  were shown as T1 and T2 until 2026-10-08, which collided with SIR's review numbers. The
-  words are spelled once per page: `mmTypeLabel` in `sir-ks02.html` and its twin in
-  `true-storage.html`, and `typeLabel` in `progress.html`. What the two kinds mean is in
-  [docs/CONCEPTS.md](docs/CONCEPTS.md).
-- Parent/child mind-map relationships.
-- `+MM` takes its parent from where you are. Pressed from inside an MM — its detail open, in
-  KS02, MG, KS03 or SRCH — that MM is pre-chosen as the new MM's one parent; pressed from
-  anywhere else, the form starts at **No parent (root)**. The parent list stays editable before
-  ADD, and the form names the chosen parent above the list, which scrolls. CANCEL still keeps the
-  rest of the draft — name, type, explanation — but never the parent.
-- Where ADD leaves you follows the same rule. From inside an MM you **stay in that MM**, on the
-  same tab, and the new child appears there — even if you changed the parent in the form. From
-  anywhere else **SRCH opens** with the new MM scrolled into view and briefly highlighted.
+- **Anchor**, **Declarative**, **Procedural** and **Integrated** mind maps. Their stored types
+  are `anchor`, `1`, `2` and `integrated`. See [Mind maps](docs/CONCEPTS.md#mind-maps).
+- Each workspace has one **Integrated** root. Look for the highlighted **ROOT** row in both
+  SRCH views or the large double circle in KS03 → Multiverse. Open it to read or edit its
+  description. Its name is fixed. It always stays at the top level and cannot be deleted,
+  duplicated or counted as a map to study.
+- Choose **+MM → Integrated** to start a map directly under that root, wherever you opened
+  the form. **Duplicate** in Multiverse also starts a copy there and keeps the subgoal link.
+  Use **Connections** or **SRCH → DIRECTORY** to organize the branch. Only Integrated maps
+  and Anchors can sit anywhere inside it. A map can have multiple parents, provided every
+  Integrated map keeps at least one path to the root. If deleting a parent would break that
+  last path, the affected branch reconnects to the root.
+- **Leaf subgoal** appears under an Integrated map's name during creation and in its detail.
+  Choose a subgoal with no further subgoals. It can still contain tasks. The link opens the
+  subgoal in **Projects**. Use **Change** to pick another one or **Unlink subgoal** to remove
+  the link. A deleted subgoal or one that gains subgoals shows as unavailable. The link works
+  again if the same subgoal becomes a leaf. This choice leaves the goal's **TO LEARN** list
+  and milestone targets alone.
+- For other types, **+MM** preselects the open map as parent when allowed. Otherwise the form
+  starts at **No parent (root)**. You can change eligible parents before **ADD**. **CANCEL**
+  keeps the draft and resets the parent choice the next time you open the form.
+- **ADD** keeps you in the map and tab you started from. If you started outside a map,
+  **SRCH** opens and briefly highlights the new map.
 - **SRCH**, with two sub-tabs: **LIST**, the nested list with its search and sibling reordering,
   unchanged, and **DIRECTORY** (since 2026-11-03), the mind-map browser described under
   "SRCH → DIRECTORY" below.
@@ -469,7 +478,7 @@ The current SIR implementation includes:
 - Schedule-session details distinguish the current stage derived from completed repetitions from the stage of the selected scheduled session (for example, D7 is `SIR T3`).
 - Timeline day badges show each session's stage (`T1`–`T5`). Scheduled and postponed sessions are green on their current scheduled date; completed sessions move to their actual finish date, turn yellow, and show `DONE` in their details. SIR badge state refreshes when the database changes in another tab or when Progress becomes visible again.
 
-**Only a Declarative mind map has SIR.** A Procedural one is built through S1–S4 and stops
+**Declarative and Integrated mind maps have SIR.** A Procedural one is built through S1–S4 and stops
 there, because spaced review does not fit knowledge that grows in Kolb cycles
 ([docs/CONCEPTS.md](docs/CONCEPTS.md)). At S4, `+LIN` offers it no `Advance → SIR`, its
 phase row in the KS03 panel has no SIR pill, and copying it never creates sessions.
@@ -490,7 +499,7 @@ would go; Cancel writes nothing and leaves `+LIN` open. The history records the 
 phase you saw (`S4 → S3 (revert)`). A Procedural mind map with no hidden sessions moves without
 a prompt.
 
-**Every move out of SIR that deletes sessions asks first.** A Declarative mind map in SIR or
+**Every move out of SIR that deletes sessions asks first.** A Declarative or Integrated map in SIR or
 FINISHED that `+LIN` moves back to a phase loses its sessions the same way: leaving SIR ends the
 run, and moving it into SIR again later starts a new run from the first review. That save asks
 too, naming the mind map and how many sessions it holds and how many are done; Cancel writes
@@ -632,7 +641,7 @@ stage selector and no `KS02` bar — only the `MG` bar and the level box — and
 when its level is reached, whatever phase it is in. A target, or a milestone waypoint, that
 names only a phase is **no target** for a Procedural mind map: it drops out of the goal's
 progress until it is given a level, and a milestone whose only work is such a waypoint is empty,
-never overdue. A Declarative mind map is judged by phase and level as before.
+never overdue. Declarative and Integrated mind maps use the phase and level targets set for them.
 
 **Nothing stored changes.** A phase target already set on a Procedural mind map stays in
 `mmTargets`, unread; setting its level keeps it; switching the mind map back to Declarative
@@ -687,7 +696,7 @@ which is why `sir-ks02.html` loads it too.
 | ▲ PROJECT → MILESTONES, the calendar | its chip runs on past the end day to today, dashed red, with `!` on today |
 | Home Universal calendar, Documentations calendar blocks | its bar runs on past the end day as a dashed red tail to today, with one `!` on today's cell. The hover says how late it is and what is left; a late lane pushed past the third shows a red `+N` |
 | SCHEDULE and ★ CALENDAR | today's day column and today's month cell carry a `⚑` per late milestone, which opens it in the MILESTONES tab |
-| The Schedule's add panels | for today and later, ▲ Chosen pins the leftover tasks in an OVERDUE block above the Directory tree and lists late milestones first in its Milestone tab; ● Learn pins the unreached to-learn at the top of its strip, drawn late — a Declarative mind map to study, a Procedural one by its MG |
+| The Schedule's add panels | for today and later, ▲ Chosen pins the leftover tasks in an OVERDUE block above the Directory tree and lists late milestones first in its Milestone tab; ● Learn pins the unreached to-learn at the top of its strip, drawn late — a Declarative or Integrated mind map to study, a Procedural one by its MG |
 
 **A subgoal linked under a second goal** is listed in the MILESTONES tab under each goal it
 appears in, the later listing marked `↗ linked from <goal>`. It is the same subgoal, not a copy,
@@ -753,7 +762,7 @@ Every page — Home, Schedule, the Knowledge Record, Documentations and True Sto
 
 The panel holds, under today's date:
 
-- **IN PRO**, one block on top (the user's 2026-11-11 request): a single red-edged button reading `IN PRO · N mind maps`, counting the mind maps whose **IN PRO** switch is on in the Knowledge Record. It is **shut until clicked**. A click lists those mind maps under it, in the Knowledge Record's own order, each with its kind (Anchor, Declarative, Procedural); a second click hides them. It is shut again every time the panel opens. With no mind map in progress it is the line *No mind map in progress* and no button.
+- **IN PRO**, one block on top (the user's 2026-11-11 request): a single red-edged button reading `IN PRO · N mind maps`, counting the mind maps whose **IN PRO** switch is on in the Knowledge Record. It is **shut until clicked**. A click lists those mind maps under it, in the Knowledge Record's own order, each with its kind (Anchor, Declarative, Procedural or Integrated). A second click hides them. It is shut again every time the panel opens. With no mind map in progress it is the line *No mind map in progress* and no button.
 - **⚑ Milestones — active today** (the user's 2026-11-16 request): every milestone whose dates **cover today**, each as **one block of its own**, always shown — there is nothing to click open. A block gives the milestone's name, the goal it belongs to, when it ends (`ends today`, or `ends 30/11`) and what is left (`3 tasks, 1 to-learn left`, `done`, or `no work attached`), soonest end first. The end day itself counts, and so do a finished and an empty milestone, because the rule is the dates alone — the one the Schedule highlights by. A **late** milestone (its end has passed) and one that has not started are **not** listed: the user's choice. With none it is the line *No active milestone*.
 - **● SIR — due today or missed** (2026-11-30): for each mind map, its earliest open SIR review (not done, not skipped) when that is due today or earlier. A missed one reads `T2 · missed · due 28/11` with a red `!`; one due today reads `T1 · due today`. Missed ones come first, oldest first. A Procedural mind map's stored sessions are not reviews and are left out, as everywhere else. With none it is the line *No review due today*.
 - **★ Forced — in caution or due**, most urgent first:
@@ -929,7 +938,7 @@ panel, and lists what the day still owes:
   belongs to:
   - a **Procedural** mind map is pinned by its **MG**, because its progress is its MG level: the MG
     text in amber with `Guitar · Lv 3 → 5 · Chapter one` under it;
-  - a **Declarative** mind map is pinned as a mind map to study, with its gap (`S1 → S3`, and/or a
+  - a **Declarative** or **Integrated** mind map is pinned as a mind map to study, with its gap (`S1 → S3`, and/or a
     level).
 - **SIR DUE** — the reviews due that day.
 
@@ -1774,7 +1783,7 @@ the storages or their positions changed. The four views, each reachable by its o
 - **MULTIVERSE** (hidden) — the same canvas as KS03: drag a node to place it, scroll or pinch to zoom,
   drag the background to pan, `+` / `−` / `↺` to zoom and reset, `⊞` to rearrange, a fill-colour
   picker (single click opens the palette, double click toggles it on and off), right-click for
-  Duplicate, and arrows from parent to child. Storages have no Anchor/declarative/procedural types, so every node
+  Duplicate, and arrows from parent to child. Storages have no mind-map types, so every node
   is drawn the same way; a faint outer ring means the storage carries at least one source-dump
   tag. Manual positions persist in `trueStoragePos`, exactly as MM positions persist in `pos`.
 - **SOURCE DUMP** — KS02's KS03 → SOURCE DUMP page, here as well. See "The SOURCE DUMP tab"
@@ -2164,13 +2173,10 @@ at one. Where a call-site prompt is genuinely required, it is because a handler-
 wrong: `toggleMGDay` both adds and removes, `onUpdateDate` also *sets* dates, and `deleteNode` and
 `removeDissectChild` are pure tree functions that must stay pure.
 
-One handler asks only on some of its paths, and that is deliberate too. `+LIN`'s save
-(`saveLinSession`) asks before moving a **Procedural** mind map that is still stored in SIR,
-because that move deletes review sessions nobody can see (see "Spaced Interval Review"); every
-other `+LIN` change saves at once. The prompt sits in the handler, before anything is written, and
-Cancel leaves `+LIN` open. Moving a **Declarative** mind map out of SIR also deletes its sessions
-and does **not** ask — the reviews are on screen in that case, and that behaviour predates the
-rule (NOTES lists it).
+`saveLinSession` asks before a `+LIN` move that will delete reviews, including hidden
+Procedural sessions and visible Declarative or Integrated sessions. Cancel leaves `+LIN`
+open. Clearing the Integrated root's description or unlinking a saved leaf subgoal also
+asks first. Unlinking leaves the subgoal in Projects.
 
 Deliberately **not** confirmed, and pinned by a test so a later "make it uniform" change has to
 re-decide it on purpose rather than ship friction:

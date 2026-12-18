@@ -1,7 +1,7 @@
 # Contract: milestones and mind maps
 
 **Mandatory rules, with the same authority as `AGENTS.md`.** Read this file before changing
-anything it covers: milestone status and lateness (`slips`, `unreachedOn`), Procedural mind maps (no SIR, `stageOf`, `liveSessions`, `targetFor`, the Kolb reset), a mind map's `strat`, and SRCH → DIRECTORY (`parentIds` moves).
+anything it covers, including milestone status and lateness (`slips`, `unreachedOn`), Procedural mind maps (no SIR, `stageOf`, `liveSessions`, `targetFor`, the Kolb reset), the Integrated branch and leaf link, a mind map's `strat`, and SRCH → DIRECTORY (`parentIds` moves).
 
 Moved out of `AGENTS.md` on 2026-11-10, word for word and with nothing deleted, because
 `AGENTS.md` had reached 174KB and is loaded into every agent session. A phrase such as
@@ -15,6 +15,38 @@ The Knowledge Record captures the device’s local calendar day when a LIN sessi
 SIR due dates advance by calendar days. A completion or postponement shifts only later
 open repetitions by the difference between the old due day and the newly chosen day.
 Existing historical date keys retain their recorded meaning.
+
+**Integrated mind maps and the Integrated root** (2026-12-18) live in `mms`. There is no
+slot change or migration. The Knowledge Record owns these edits.
+
+- A learnable Integrated MM has `type: "integrated"` and uses the Declarative rules for
+  phases, SIR and targets. The one root per workspace is an Anchor with
+  `integratedRoot: true`, fixed name `Integrated`, `parentIds: []` and description in
+  `explanation`. Use `TrackMMTree.isIntegratedRoot` everywhere. A matching name alone has
+  no special meaning. Keep the root out of study counts, Source Dump choices and Schedule.
+- `sir-ks02.html` reserves a numeric id after loading the workspace, skipping used ids,
+  missing parent references and saved positions. Until first use, `treeMms` supplies the
+  heading to SRCH, Multiverse and Connections. Opening a workspace writes no new MM.
+  The first connection, description edit or saved layout involving the heading persists
+  it. Normal autosave and whole-slot export keep the root, link and unknown fields.
+- **Every Integrated MM must have a path from the root.** Only Integrated MMs and Anchors
+  may be reachable below it. The root cannot have a parent, change type, be deleted or
+  be duplicated. `newParents` gives every new Integrated map and copy exactly the root
+  as its parent. After creation, extra parents are allowed while a root path remains.
+- `connectionPlan` checks both sides of Connections together, including detach.
+  `moveRefusal` checks the proposed move for a whole group or single occurrence, including
+  moves to Top level. Both use the same cycle-safe check over all descendants. A violation
+  returns the original list. `typePlan` checks the graph before changes to Kolbs. Conversion
+  to Integrated keeps existing connections and adds the root if needed. Converting to a
+  regular study type may drop the direct root edge, subject to the same graph check.
+  `withoutMM` keeps other parents and reconnects a detached branch to the root when
+  deletion would leave an Integrated MM without a path.
+- An Integrated MM may have one `integratedGoalId`. `TrackMMTree.leafSubgoals` delegates
+  to `TrackMilestone.ownersOf`, excludes top-level goals and tasks, and lists a linked
+  subgoal once by its original id. `withGoal` validates the choice, preserves the id's
+  type and removes only that key when unlinked. A missing or non-leaf target stays stored
+  and is shown as unavailable. Switching MM types leaves the link dormant. Opening the
+  link uses `documentations.html?goal=<id>`. No link action writes `goals` or `toLearn`.
 
 A milestone is **overdue** when its end has passed and its work — the tasks under its blocks, and each `toLearn` mind map's waypoint for it — is not all done. `scripts/milestone-core.js` (`window.TrackMilestone`) is the one definition, and four surfaces draw it: the Milestones tab (row and calendar), the Home and Documentations month tails through `calendar-core.js`, and the Schedule's ⚑ rows and pickers. Seven rules follow, and the first two are the load-bearing ones:
 
@@ -34,7 +66,7 @@ A milestone is **overdue** when its end has passed and its work — the tasks un
 - **DRAW a phase through `stageOf`, never from `mm.ksStage`.** A Procedural MM stored in SIR or FINISHED reads as S4; only writers read the stored value. `sir-ks02.html` and `progress.html` each hold a one-line `stageOf` delegate. A raw `ksStage` read at one surface is the deadline-caution failure shape again.
 - **Filter what is DRAWN, never the `sessions` STATE.** `liveSessions` feeds KS02's `sessionsByDate` / `sirSessionsMap` memos and Progress's `sessions` prop; KS02's autosave writes the raw `sessions` state back, so filtering it there would delete the very sessions switching back to Declarative must restore. Progress never writes `sessions` at all, which is why it can filter at its root. The Schedule's ● Learn strip reads sessions FRESH (`_readSessions()`) for its SIR DUE group, so it calls `liveSessions` itself — the `◎` picker it replaced did not, and listed a Procedural MM's hidden session as due.
 - **Nothing stored changes on read.** Switching a Procedural MM back to Declarative restores SIR and every session; the type switch rewrites no `ksStage`.
-- **Every move out of SIR that deletes sessions asks first — Procedural or Declarative.** `saveLinSession` moving an MM out of a STORED SIR/FINISHED state deletes its sessions (leaving SIR always has), so it `window.confirm`s before any write and returns `false` on Cancel; the writer decides deletion by the STORED stage (`fromStage`), not by the option's `oldValue`, which is the phase the user saw. `endingSirSessions(mm, newStage)` is the prompt's copy of that same condition — keep the two identical, or the prompt and the delete disagree. A Procedural MM gets the "hidden sessions" wording, a Declarative one a count with how many are done. A move with no sessions to delete does not ask.
+- **Every move out of SIR that deletes sessions asks first.** `saveLinSession` moving an MM out of a STORED SIR/FINISHED state deletes its sessions (leaving SIR always has), so it `window.confirm`s before any write and returns `false` on Cancel; the writer decides deletion by the STORED stage (`fromStage`), not by the option's `oldValue`, which is the phase the user saw. `endingSirSessions(mm, newStage)` is the prompt's copy of that same condition — keep the two identical, or the prompt and the delete disagree. A Procedural MM gets the "hidden sessions" wording, a Declarative or Integrated one a count with how many are done. A move with no sessions to delete does not ask.
 - **Every SIR entry point refuses a Procedural MM** — the `+LIN` option, `saveLinSession` (at the writer too), `duplicateMM` and `addMM`.
 - **A Procedural MM's target is its level alone, read through `TrackMilestone.targetFor`** — the phase stripped from the target and every waypoint, and a waypoint left with no level dropped, so a phase-only target is NO target rather than a met one. `targetMet` and `statusOf` apply it; `progress.html` has eight "does this MM have a target?" readers and each calls its `targetOf` delegate, with a browser case and a doctored baseline per site. **Never hand `targetOf`'s result to a writer**: `setTarget`, `addMilestoneEntry`, `updateMilestoneEntry` and `removeMilestoneEntry` re-read the raw `mmTargets`, which is what keeps a stored phase target, unread, for the day the MM is switched back.
 - **A Kolb ARRIVING on a Procedural MM resets it to S1, through `TrackKolb.resetPlan` / `withReset` and nowhere else** (KS02's `kolbResetPlan` is a delegate that adds the prompt). It arrives four ways: `saveKolb` (SAVE and the timer), the KOLB tab's edit `onSave` when the Kolb's `mmId` changes to a different MM, from none included, and in the notes widget a draft's `Done` and a Kolb's mind-map choice. Every one asks BEFORE any write; KS02's two return `false` on Cancel; the edit view keeps itself marked unsaved on `false`. The reset logs a `kolbReset` LIN change (`oldValue` the phase SHOWN, plus `kolbId`) that `computeLinActiveDays` must keep excluding, exactly like `stageRevert` — a new LIN change type is counted toward the streak unless it is excluded there. `duplicateKolb`, and an edit that leaves the Kolb on its MM, must not reset: both were the user's decisions.
@@ -53,7 +85,7 @@ A mind map may carry `strat`, its one **STRAT** (strategy): `{text, createdAt, u
 
 **SRCH → DIRECTORY** (`sir-ks02.html`'s `MMDirectoryView`, the user's 2026-11-03 request) draws every mind map as a tree beside a page per mind map, and moves children by a held drag — a reorder between blocks, a nest onto a tree row, a move to Top level, one block or a ticked group. It adds **no** key: a move rewrites `parentIds` and the order of `mms`, nothing else. `scripts/mm-tree-core.js` (`window.TrackMMTree`) is the one definition. Eight rules follow, and the first three are the load-bearing ones:
 
-- **`withNested`, `withArranged` and their composition `withPlaced` are the only writers, and the writer is the guard.** A nest is a MOVE: the child drops `fromId` (the page or drawn parent it was dragged from), the target takes that parent's PLACE in `parentIds`, any other parent stays, and the order of `mms` is never touched by `withNested` — only `withArranged` reorders, so colours by position (`mmColor`, NOTES Proposal 18) move only on a reorder. A move into the dragged mind map itself or its own branch is REFUSED by returning the very list, and the red row asks the SAME `moveRefusal` the writer does — never a page-local copy. All return their input when nothing changes. SRCH → LIST's reorder is a delegate to `withArranged`; never spell a `parentIds` transform at a call site.
+- **`withNested`, `withArranged` and their composition `withPlaced` are the only drag writers, and the writer is the guard.** A nest is a MOVE: the child drops `fromId` (the page or drawn parent it was dragged from), the target takes that parent's PLACE in `parentIds`, any other parent stays, and the order of `mms` is never touched by `withNested` — only `withArranged` reorders, so colours by position (`mmColor`, NOTES Proposal 18) move only on a reorder. A move into the dragged mind map itself or its own branch is REFUSED by returning the very list, and the red row asks the SAME `moveRefusal` the writer does — never a page-local copy. All return their input when nothing changes. SRCH → LIST's reorder is a delegate to `withArranged`; never spell a `parentIds` transform at a call site.
 - **A reorder is judged by the DRAWN list, never by stored indices.** The page passes `listId` (the open mind map), and `withArranged` returns its input for a drop that keeps the block's place in that list — which is also what hides the line (`hitAt` asks it). Without that, a drop back onto a block's own place rewrote `mms` whenever a mind map outside that list sat between it and its neighbour in the stored list, recolouring mind maps for a no-op. A doctored `withArranged` that ignores `listId` fails exactly the case that asserts no line and no write.
 - **The drop reads the CURRENT `mms`, never the press's.** The engine reads `liveRef` at commit and App's `onNest` / `onArrange` are functional `setMms` updaters, so a rename another tab wrote mid-drag survives the move. This is a guard case, not a fail-first one: breaking it takes two edits, because either door alone still lands on the fresh list.
 - **Ids come back from the DOM through `keyMap`, never `Number()`.** A `data-mmdir-*` hook is text and mind-map ids are numbers (`nid()`); `keyMap` maps `String(id)` to the id as stored, so a string id from a hand-edited file survives too. Fold state is keyed by `mmdirKey`, which keeps `10` and `'10'` apart.

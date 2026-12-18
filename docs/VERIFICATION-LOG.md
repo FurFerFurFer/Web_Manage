@@ -6488,3 +6488,44 @@ with LATEST PREDICTION under it.
   `60024ef` at both ends. All scripts passed `node --check`; `git diff --check` was clean.
 - **Not verified:** a real iPad or phone, Safari, MG → TIMELINE's pinned card in a browser (it
   needs a hover or pin on the timeline; changed by code and checked by reading only).
+
+## 2026-12-18 — Integrated mind maps, protected root and leaf subgoal links
+
+- **Before implementation**, the tree cases allowed the proposed parent of the heading
+  and the forbidden subtree, returning no refusal where the tests expected `root` and
+  `kind`. The new helpers were absent. Note to self printed lowercase `integrated`.
+  After the change all 55 tree cases and 32 Note to self cases passed. A separate
+  deterministic check tried 40,000 graph edits on synthetic maps and checked the
+  resulting paths, types, root, input immutability and unknown fields after each edit.
+- **Browser checks.** The focused run passed all 14 selected cases after the canvas case
+  switched tabs with KS03 on the reloaded page. A further smoke check with a real CDP
+  right-click found that releasing the mouse opened the map and dismissed Duplicate.
+  The new case failed on a pre-fix copy at “right-click must leave the map on the canvas”.
+  It then passed with a direct child copy that retained its link and an unknown field,
+  the original still nested and a left-click opening that original. The export/import
+  case compared the complete map list and matched the link to the imported leaf id.
+- **Two tabs.** Home switched between two synthetic workspaces while the Knowledge
+  Record stayed open. Viewing either inserted no MM. Each new map used its own heading
+  and leaf, skipping a stale position and dangling parent id. A return and reload
+  retained the links. Note to self showed the IN PRO map as Integrated on Home.
+  A separate refresh check turned a leaf into a parent and back. The unavailable
+  link kept its id and reopened when the subgoal became a leaf again.
+- **Screens and smoke.** On loopback port 8766 (8765 occupied), Home and all four React
+  pages rendered, Firebase reached signed-out Skip, the notes widget mounted and the
+  console had no page errors. Schedule listed the study maps and omitted the heading.
+  Checked keyboard opening and mouse and emulated touch in Chrome. Inspected the
+  creation form, SRCH, Multiverse and details on desktop and phone. A bilingual title
+  clipped in a closed select, so the saved choice now wraps as a Projects link. Checked
+  the final link at 1440, 390 and 320 CSS pixels and layout on tablet and in landscape.
+- **Run history.** The first full run overlapped the right-click fix and failed the FILES
+  strip position assertion. That failure reproduced on the pre-Integrated tree with
+  `y: 1`. The same isolated test passed with the separate Canvas updates. An interrupted
+  run stopped at main browser case 218. Neither run is counted as the final suite.
+- **Final run.** `node tests/run.js` passed all 44 suites on a frozen copy of the
+  workspace, 10:24–10:42 Bangkok time. The browser plans were 4 synthetic Firebase
+  conflict cases, 718 main cases (including all 7 Integrated cases and the FILES
+  grip), 18 Universal Search and 9 same-page cases. Zero failed, skipped, cancelled
+  or todo. All 85 checked files matched the workspace before and after the run.
+  HEAD stayed at `a59de9b` and the journal showed no suspend. `node --check` passed
+  for every shared script and the changed tests. `git diff --check` was clean.
+- **Not covered.** Physical touch hardware, Safari and live Firebase sync.

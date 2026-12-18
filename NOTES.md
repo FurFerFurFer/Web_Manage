@@ -1,5 +1,7 @@
 # Track Ideas and Unfinished Work
 
+Agreed: Add Integrated MMs with a dedicated root and a leaf-subgoal link — because you want to organize them in one branch while keeping the usual MM features.
+
 Audit date: 2026-10-09
 
 ## Purpose

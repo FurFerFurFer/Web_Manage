@@ -82,3 +82,10 @@ there now as a *before restore* copy and restores nothing if that fails, then wr
 no copy added; a doctored copy that saves before asking fails it. **Download** and the daily
 copy itself delete nothing in `track_db` and do not ask. Pruning old copies (the fifteenth daily,
 the fourth *before restore*) deletes only copies, never data, and does not ask either.
+
+**Integrated MMs** (Knowledge Record). `linkGoal` asks before unlinking a saved
+`integratedGoalId`. `updateMMExplanation` asks before replacing an existing Integrated
+root description with blank text. Both handlers check for a no-op first and call
+`window.confirm` before changing state. Cancel keeps the stored bytes intact. Choosing a
+different leaf, editing a draft and moving a branch do not prompt. The root has no delete
+control. Deleting another map uses the existing MM confirmation and keeps its descendants.

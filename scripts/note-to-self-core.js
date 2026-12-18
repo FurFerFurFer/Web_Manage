@@ -134,7 +134,7 @@
   // the page's line and fails if the two ever name a kind differently.
   function mmKindLabel(t) {
     return t === 'anchor' ? 'Anchor' : t === '1' ? 'Declarative' : t === '2' ? 'Procedural'
-      : String(t == null ? '' : t);
+      : t === 'integrated' ? 'Integrated' : String(t == null ? '' : t);
   }
 
   /* The IN PRO block. ONE control when there is anything to show: a button

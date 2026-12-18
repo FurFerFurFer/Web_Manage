@@ -42,7 +42,10 @@
    - The ORDER of `mms` is the order siblings are drawn in, everywhere. A
      nest never reorders it; only `withArranged` does.
 
-   Loaded as a classic script by sir-ks02.html.
+   The Integrated branch is checked against the proposed graph, including
+   connections, conversions and deletes. Only the leaf-subgoal picker needs
+   TrackMilestone. The tree helpers are also used by Schedule, Storages
+   and Universal Search.
 */
 (function (global) {
   'use strict';
@@ -233,6 +236,131 @@
     return true;
   }
 
+  // The heading is identified by a marker, never by a user-editable name.
+  function isIntegratedRoot(mm) {
+    return isMap(mm) && mm.type === 'anchor' && mm.integratedRoot === true;
+  }
+
+  // Check the proposed graph as a whole. Checking just the moved node would
+  // miss both a forbidden grandchild and the last path through a shared parent.
+  function branchRefusal(mms) {
+    var list = records(mms);
+    var root = list.find(isIntegratedRoot);
+    if (!root) return null; // also used for FILES
+    if (parentsOf(root).length) return 'root';
+    var below = descendantIds(list, root.id);
+    for (var m of list) {
+      if (m.type === 'integrated' && !below.has(m.id)) return 'path';
+      if (below.has(m.id) && m.type !== 'integrated' && m.type !== 'anchor') return 'kind';
+    }
+    return null;
+  }
+
+  // Creation and Duplicate start directly at the heading. An Anchor can
+  // also be added anywhere under it. Missing draft parents are stale.
+  function parentOptions(mms, type) {
+    var list = records(mms), root = list.find(isIntegratedRoot);
+    if (type === 'integrated') return root ? [root] : [];
+    if (!root || type === 'anchor') return list;
+    var below = descendantIds(list, root.id);
+    return list.filter(m => m !== root && !below.has(m.id));
+  }
+
+  function newParents(mms, type, ids) {
+    var options = parentOptions(mms, type);
+    if (type === 'integrated') return options.length ? [options[0].id] : null;
+    var parents = uniqueIds(ids), byId = byIdOf(options);
+    return parents.every(id => byId.has(id)) ? parents : null;
+  }
+
+  function checkedPlan(mms, next, reason) {
+    var refusal = reason || branchRefusal(next);
+    return { mms: refusal ? mms : next, reason: refusal };
+  }
+
+  // One Save can change BOTH sides of the picker. Apply all or none, even
+  // when several otherwise legal selections together would violate a rule.
+  function connectionPlan(mms, id, parentIds, childIds) {
+    var byId = byIdOf(records(mms)), mm = byId.get(id);
+    var parents = uniqueIds(parentIds), children = new Set(uniqueIds(childIds));
+    if (!mm || [...parents, ...children].some(function (other) {
+      return other === id || (!byId.has(other) && !parentsOf(mm).includes(other));
+    })) return checkedPlan(mms, mms, 'missing');
+    var changed = false;
+    var next = mms.map(function (m) {
+      if (!isMap(m) || (m !== mm && !children.has(m.id))) return m;
+      var old = parentsOf(m);
+      var ids = m === mm ? parents : old.includes(id) ? old : old.concat(id);
+      if (old.length === ids.length && old.every(function (pid,i) { return pid === ids[i]; })) return m;
+      changed = true;
+      return { ...m, parentIds: ids };
+    });
+    return checkedPlan(mms, changed ? next : mms);
+  }
+
+  // A conversion keeps existing connections. Leaving Integrated for an
+  // ordinary type can release the direct root edge, never a user's parent.
+  function typePlan(mms, id, type) {
+    var list = records(mms), root = list.find(isIntegratedRoot);
+    var mm = byIdOf(list).get(id);
+    if (!mm || (type === 'integrated' && !root)) return checkedPlan(mms,mms,'missing');
+    if (isIntegratedRoot(mm)) return checkedPlan(mms,mms,'root');
+    if (mm.type === type) return checkedPlan(mms,mms);
+    var ids = parentsOf(mm);
+    if (type === 'integrated' && !descendantIds(list,root.id).has(id)) ids.push(root.id);
+    if (root && mm.type === 'integrated' && type !== 'anchor') ids = ids.filter(p => p !== root.id);
+    return checkedPlan(mms, mms.map(m => m === mm ? { ...m, type, parentIds: ids } : m));
+  }
+
+  // A delete removes only this map. Keep a detached branch intact under
+  // the heading when it would otherwise orphan an Integrated descendant.
+  function withoutMM(mms, id) {
+    var list = records(mms), root = list.find(isIntegratedRoot);
+    if (!byIdOf(list).has(id) || (root && id === root.id)) return mms;
+    var detached = new Set();
+    var next = mms.filter(m => !isMap(m) || m.id !== id).map(function (m) {
+      if (!parentsOf(m).includes(id)) return m;
+      detached.add(m.id);
+      return { ...m, parentIds: m.parentIds.filter(p => p !== id) };
+    });
+    if (!root || !descendantIds(list,root.id).has(id)) return next;
+    var below = descendantIds(next,root.id);
+    var lost = next.filter(m => isMap(m) && m.type === 'integrated' && !below.has(m.id));
+    if (!lost.length) return next;
+    return next.map(function (m) {
+      if (!isMap(m) || !detached.has(m.id) || below.has(m.id)) return m;
+      var branch = descendantIds(next,m.id);
+      return lost.some(child => child === m || branch.has(child.id))
+        ? { ...m, parentIds: m.parentIds.concat(root.id) } : m;
+    });
+  }
+
+  // Use the milestone walker for leaf status, link resolution and its loop
+  // guard. A top-level goal with no subgoals is an owner but not a subgoal.
+  function leafSubgoals(goals) {
+    var out = [], seen = new Set();
+    if (!isList(goals)) return out;
+    goals.forEach(function (top) {
+      global.TrackMilestone.ownersOf(top, goals).forEach(function (g) {
+        if (!g.isSubGoal || goals.includes(g) || !isId(g.id) || seen.has(g.id)) return;
+        seen.add(g.id);
+        out.push({ id:g.id, title:g.title, parent:top.title });
+      });
+    });
+    return out;
+  }
+
+  function withGoal(mms, id, goalId, goals) {
+    var mm = byIdOf(records(mms)).get(id);
+    if (!mm || mm.type !== 'integrated' || mm.integratedGoalId === goalId) return mms;
+    if (goalId !== null && !leafSubgoals(goals).some(g => g.id === goalId)) return mms;
+    if (goalId === null && !Object.prototype.hasOwnProperty.call(mm,'integratedGoalId')) return mms;
+    var next = { ...mm };
+    if (goalId === null) delete next.integratedGoalId;
+    else next.integratedGoalId = goalId;
+    return mms.map(m => m === mm ? next : m);
+  }
+
   // ── moving ───────────────────────────────────────────────────────────────
 
   // Why a move of `ids` out of `fromId` and under `targetId` must not happen,
@@ -244,18 +372,21 @@
   //   'self'    — the target is one of the mind maps being moved
   //   'inside'  — the target is inside the branch of one of them, which would
   //               make that mind map its own ancestor
+  //   'root'    — the Integrated heading would have a parent
+  //   'path'    — an Integrated map would lose its last path to the heading
+  //   'kind'    — the branch would include a Declarative or Procedural map
   function moveRefusal(mms, ids, fromId, targetId) {
     var byId = byIdOf(records(mms));
     var moving = uniqueIds(ids).filter(function (id) { return byId.has(id); });
     if (!moving.length) return 'missing';
-    if (targetId === null || targetId === undefined) return null;
+    if (targetId == null) return branchRefusal(nest(mms, moving, fromId, null));
     if (!byId.has(targetId)) return 'missing';
     if (targetId === fromId) return 'same';
     if (moving.indexOf(targetId) >= 0) return 'self';
     for (var i = 0; i < moving.length; i++) {
       if (descendantIds(mms, moving[i]).has(targetId)) return 'inside';
     }
-    return null;
+    return branchRefusal(nest(mms, moving, fromId, targetId));
   }
 
   // Move `ids` out of `fromId` and under `targetId` (null: out to the top
@@ -268,6 +399,10 @@
     if (!isList(mms)) return mms;
     var to = targetId === undefined ? null : targetId;
     if (moveRefusal(mms, ids, fromId, to) !== null) return mms;
+    return nest(mms, ids, fromId, to);
+  }
+
+  function nest(mms, ids, fromId, to) {
     var moving = new Set(uniqueIds(ids));
     var hasFrom = fromId !== null && fromId !== undefined;
     var changed = false;
@@ -383,6 +518,14 @@
   }
 
   global.TrackMMTree = {
+    isIntegratedRoot: isIntegratedRoot,
+    parentOptions: parentOptions,
+    newParents: newParents,
+    connectionPlan: connectionPlan,
+    typePlan: typePlan,
+    withoutMM: withoutMM,
+    leafSubgoals: leafSubgoals,
+    withGoal: withGoal,
     parentsOf: parentsOf,
     childIndex: childIndex,
     childrenOf: childrenOf,

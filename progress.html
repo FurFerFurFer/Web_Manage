@@ -16,12 +16,13 @@
   <script src="scripts/kolb-core.js?v=2"></script>
   <script src="scripts/review-core.js?v=1"></script>
   <script src="scripts/goal-core.js?v=1"></script>
+  <script src="scripts/mm-tree-core.js?v=3"></script>
   <script src="scripts/project-core.js?v=2"></script>
   <script src="scripts/strat-core.js?v=2"></script>
   <!-- Note to self and local-day arithmetic use calendar-core.js. The Schedule
        still has its own note, deadline, block and timetable predicates. -->
   <script src="scripts/calendar-core.js?v=15"></script>
-  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/note-to-self-core.js?v=5"></script>
   <script src="scripts/page-nav.js?v=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -1238,7 +1239,9 @@
       return String(eh).padStart(2,'0') + ':' + String(em).padStart(2,'0');
     }
 
-    function _readMMs()        { return _readP('mms',        []); }
+    // The Integrated heading belongs to the Knowledge Record's navigation.
+    const studyMaps = list => (list || []).filter(m => !TrackMMTree.isIntegratedRoot(m));
+    function _readMMs()        { return studyMaps(_readP('mms', [])); }
     function _readSessions()   { return _readP('sessions',   []); }
     function _readMGChanges()  { return _readP('mgChanges',  []); }
 
@@ -1437,6 +1440,7 @@
       const typeLabel = mm.type === 'anchor' ? 'Anchor'
         : String(mm.type) === '1' ? 'Declarative'
         : String(mm.type) === '2' ? 'Procedural'
+        : mm.type === 'integrated' ? 'Integrated'
         : String(mm.type ?? '');
       const color = mm.color || '#6366f1';
       return (
@@ -11863,7 +11867,7 @@
       const [saActions,  setSaActions]  = useState(() => initialSlot.saActions || []);
       const [saEntries,  setSaEntries]  = useState(() => initialSlot.saEntries || []);
       const [mmEntries,  setMmEntries]  = useState(() => initialSlot.mmEntries || []);
-      const [mms, setMms]               = useState(() => initialSlot.mms || []);
+      const [mms, setMms]               = useState(() => studyMaps(initialSlot.mms));
       const [kolbs, setKolbs]           = useState(() => initialSlot.kolbs || []);
       const [sessions, setSessions]     = useState(() => initialSlot.sessions || []);
       const [mgChanges, setMgChanges]   = useState(() => initialSlot.mgChanges || []);
@@ -11973,7 +11977,7 @@
 
           const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
           const fresh=(set,val)=>set(prev=>same(prev,val)?prev:val);
-          const freshMms=slot.mms||[];
+          const freshMms=studyMaps(slot.mms);
           setLoadedSlotId(prev=>prev===slot.id?prev:slot.id);
           fresh(setGoals,expandAnchorToLearn(slot.goals||[],freshMms));
           fresh(setSaActions,slot.saActions||[]);
@@ -12259,6 +12263,6 @@
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=9"></script>
   <script src="scripts/note-to-self.js?v=6"></script>
-  <script src="scripts/search.js?v=6"></script>
+  <script src="scripts/search.js?v=7"></script>
 </body>
 </html>

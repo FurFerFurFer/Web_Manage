@@ -17,11 +17,11 @@
   <script src="scripts/true-storage-core.js?v=3"></script>
   <script src="scripts/source-dump-core.js?v=4"></script>
   <script src="scripts/strat-core.js?v=2"></script>
-  <script src="scripts/mm-tree-core.js?v=2"></script>
+  <script src="scripts/mm-tree-core.js?v=3"></script>
   <script src="scripts/files-core.js?v=6"></script>
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/calendar-core.js?v=15"></script>
-  <script src="scripts/note-to-self-core.js?v=4"></script>
+  <script src="scripts/note-to-self-core.js?v=5"></script>
   <script src="scripts/page-nav.js?v=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -49,10 +49,18 @@
     const STAGE_RING = {1:"#7c3aed",2:"#2563eb",3:"#0891b2",4:"#0d9488",sir:"#059669",finished:"#4b5563"};
     const STAGE_KEYS = ["1","2","3","4","sir"];
     // What a mind map's stored `type` is called on screen. The stored values stay
-    // "anchor" / "1" / "2"; only the words changed (they were shown as "T1" / "T2",
+    // "anchor" / "1" / "2" / "integrated" (the first learning types were shown as "T1" / "T2",
     // which collided with SIR's review numbers T1–T5). true-storage.html carries
     // the same helper for its copy of the Source Dump page.
-    const mmTypeLabel = t => t==="anchor"?"Anchor":t==="1"?"Declarative":t==="2"?"Procedural":String(t??"");
+    const mmTypeLabel = t => t==="anchor"?"Anchor":t==="1"?"Declarative":t==="2"?"Procedural":t==="integrated"?"Integrated":String(t??"");
+    const MM_TYPES=["anchor","1","2","integrated"];
+    const isIntegratedRoot=TrackMMTree.isIntegratedRoot;
+    const branchMessage=why=>({
+      root:"The Integrated root can’t have a parent.",
+      kind:"Only Integrated maps and Anchors can go under Integrated. Check the children too.",
+      path:"Keep at least one path from each Integrated map to the Integrated root.",
+      missing:"A map changed. Reopen this editor to see the current connections."
+    })[why];
     // A Procedural MM has no SIR (docs/CONCEPTS.md). One definition, in
     // milestone-core.js: stageOf is the phase an MM is IN — a Procedural MM
     // stored in SIR or FINISHED reads as S4 — and liveSessions is the sessions
@@ -592,30 +600,35 @@
       );
     }
 
-    function ConnectionsPicker({mms,mm,onSaveParents,onDetachChild,mmColor}) {
+    function ConnectionsPicker({mms,mm,onSaveParents,mmColor}) {
       const [editMode,setEditMode]=useState(false);
       const [editParentIds,setEditParentIds]=useState([...(mm.parentIds||[])]);
       const [editChildIds,setEditChildIds]=useState([]);
       const [q,setQ]=useState("");
       const parents=mms.filter(m=>(mm.parentIds||[]).includes(m.id));
       const children=mms.filter(m=>(m.parentIds||[]).includes(mm.id));
-      const potentialChildren=mms.filter(m=>m.id!==mm.id&&!(mm.parentIds||[]).includes(m.id));
+      const potentialChildren=mms.filter(m=>!isIntegratedRoot(m)&&m.id!==mm.id&&!(mm.parentIds||[]).includes(m.id));
       const filteredOptions=potentialChildren.filter(m=>m.name.toLowerCase().includes(q.toLowerCase()));
+      const [warning,setWarning]=useState("");
+      const refusal=editMode?TrackMMTree.connectionPlan(mms,mm.id,editParentIds,editChildIds).reason:null;
 
       function saveAll(){
-        onSaveParents(mm.id,editParentIds);
-        editChildIds.forEach(cid=>{
-          const child=mms.find(m=>m.id===cid);
-          if (child&&!(child.parentIds||[]).includes(mm.id)) onSaveParents(cid,[...(child.parentIds||[]),mm.id]);
-        });
+        if(refusal)return;
+        onSaveParents(mm.id,editParentIds,editChildIds);
         setEditMode(false);setEditChildIds([]);setQ("");
+      }
+      function detach(child,parentId){
+        const ids=TrackMMTree.parentsOf(child).filter(x=>x!==parentId);
+        const why=TrackMMTree.connectionPlan(mms,child.id,ids).reason;
+        setWarning(branchMessage(why)||"");
+        if(!why)onSaveParents(child.id,ids);
       }
 
       if (!editMode) return (
         <div>
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs text-gray-500">Connections</span>
-            <button onClick={()=>{setEditMode(true);setEditParentIds([...(mm.parentIds||[])]);setEditChildIds([]);}} className="text-xs text-indigo-400 hover:text-indigo-200">edit</button>
+            <button data-edit-connections onClick={()=>{setWarning("");setEditMode(true);setEditParentIds([...(mm.parentIds||[])]);setEditChildIds([]);}} className="text-xs text-indigo-400 hover:text-indigo-200">edit</button>
           </div>
           <div className="space-y-1">
             {parents.length>0&&(
@@ -624,7 +637,7 @@
                   <div key={p.id} className="flex items-center gap-1 bg-gray-900 border border-gray-700 rounded pl-2 pr-1 py-1 text-xs">
                     <div className="w-1.5 h-1.5 rounded-full" style={{backgroundColor:p.type==="1"?"#ef4444":mmColor(p.id)}}/>
                     <span>{p.name}</span>
-                    <button onClick={()=>onSaveParents(mm.id,(mm.parentIds||[]).filter(x=>x!==p.id))} className="ml-1 text-gray-600 hover:text-red-400">⊗</button>
+                    <button aria-label={"Detach parent "+p.name} onClick={()=>detach(mm,p.id)} className="ml-1 text-gray-600 hover:text-red-400">⊗</button>
                   </div>
                 ))}</div>
               </div>
@@ -635,12 +648,13 @@
                   <div key={c.id} className="flex items-center gap-1 bg-gray-900 border border-gray-700 rounded pl-2 pr-1 py-1 text-xs">
                     <div className="w-1.5 h-1.5 rounded-full" style={{backgroundColor:c.type==="1"?"#ef4444":mmColor(c.id)}}/>
                     <span>{c.name}</span>
-                    <button onClick={()=>onDetachChild(c.id,mm.id)} className="ml-1 text-gray-600 hover:text-red-400">⊗</button>
+                    <button aria-label={"Detach child "+c.name} onClick={()=>detach(c,mm.id)} className="ml-1 text-gray-600 hover:text-red-400">⊗</button>
                   </div>
                 ))}</div>
               </div>
             )}
             {!parents.length&&!children.length&&<span className="text-xs text-gray-600">No connections</span>}
+            {warning&&<p role="status" className="text-xs text-amber-400">{warning}</p>}
           </div>
         </div>
       );
@@ -655,10 +669,10 @@
             <div className="max-h-24 overflow-y-auto space-y-0.5 mb-1">
               <button onClick={()=>setEditParentIds([])} className={`w-full text-left text-xs px-2 py-1 rounded ${editParentIds.length===0?"bg-gray-600 text-white":"bg-gray-800 text-gray-400 hover:bg-gray-700"}`}>No parents (root)</button>
               {mms.filter(m=>m.id!==mm.id&&m.name.toLowerCase().includes(q.toLowerCase())).map(m=>(
-                <button key={m.id} onClick={()=>setEditParentIds(p=>p.includes(m.id)?p.filter(x=>x!==m.id):[...p,m.id])}
+                <button key={m.id} data-connect-parent={m.id} aria-pressed={editParentIds.includes(m.id)} onClick={()=>setEditParentIds(p=>p.includes(m.id)?p.filter(x=>x!==m.id):[...p,m.id])}
                   className={`w-full text-left text-xs px-2 py-1 rounded flex items-center gap-2 ${editParentIds.includes(m.id)?"bg-indigo-800 text-white":"bg-gray-800 text-gray-300 hover:bg-gray-700"}`}>
                   <div className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor:m.type==="1"?"#ef4444":mmColor(m.id)}}/>
-                  <span className="truncate">{m.name}</span>
+                  <span className="truncate">{m.name}{isIntegratedRoot(m)?" · Root":""}</span>
                 </button>
               ))}
             </div>
@@ -667,7 +681,7 @@
             <div className="text-xs text-gray-400 mb-1">Add Children ↓ (new only)</div>
             <div className="max-h-24 overflow-y-auto space-y-0.5">
               {filteredOptions.filter(m=>!children.find(c=>c.id===m.id)).map(m=>(
-                <button key={m.id} onClick={()=>setEditChildIds(p=>p.includes(m.id)?p.filter(x=>x!==m.id):[...p,m.id])}
+                <button key={m.id} data-connect-child={m.id} aria-pressed={editChildIds.includes(m.id)} onClick={()=>setEditChildIds(p=>p.includes(m.id)?p.filter(x=>x!==m.id):[...p,m.id])}
                   className={`w-full text-left text-xs px-2 py-1 rounded flex items-center gap-2 ${editChildIds.includes(m.id)?"bg-teal-800 text-white":"bg-gray-800 text-gray-300 hover:bg-gray-700"}`}>
                   <div className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor:m.type==="1"?"#ef4444":mmColor(m.id)}}/>
                   <span className="truncate">{m.name}</span>
@@ -676,14 +690,39 @@
               {filteredOptions.filter(m=>!children.find(c=>c.id===m.id)).length===0&&<div className="text-xs text-gray-600 px-2">No options.</div>}
             </div>
           </div>
+          {refusal&&<p role="status" className="mb-2 text-xs text-amber-400">{branchMessage(refusal)}</p>}
           <div className="flex gap-2">
-            <button onClick={saveAll} className="flex-1 bg-indigo-700 hover:bg-indigo-600 text-white py-1.5 rounded text-xs font-bold">SAVE</button>
+            <button data-save-connections onClick={saveAll} disabled={!!refusal} className="flex-1 disabled:opacity-50 bg-indigo-700 hover:bg-indigo-600 text-white py-1.5 rounded text-xs font-bold">SAVE</button>
             <button onClick={()=>{setEditMode(false);setQ("");}} className="flex-1 bg-gray-800 text-gray-300 py-1.5 rounded text-xs">CANCEL</button>
           </div>
         </div>
       );
     }
 
+    // Adding the heading must not change the automatic positions of a slot's
+    // existing components. Find a clear spot near the top left for it.
+    const mapLayout=mms=>computeLayerLayout(mms.filter(m=>!isIntegratedRoot(m)));
+    function mapPositions(mms,manual,auto=mapLayout(mms)){
+      const pos={...auto,...manual}, root=mms.find(isIntegratedRoot);
+      if(root&&(!Number.isFinite(pos[root.id]?.x)||!Number.isFinite(pos[root.id]?.y))){
+        const taken=Object.values(pos);
+        for(let i=0;;i++){
+          const x=108+(i%2)*112,y=108+Math.floor(i/2)*112;
+          if(!taken.some(p=>p&&Math.hypot(x-p.x,y-p.y)<96)){pos[root.id]={x,y};break;}
+        }
+      }
+      return pos;
+    }
+    function nextRootPosition(pos,id){
+      const center=pos[id],taken=Object.values(pos);
+      // Fan new maps out instead of putting every new child at the same point.
+      for(let i=0;i<8*(taken.length+1);i++){
+        const a=(i%8)*Math.PI/4,r=138+Math.floor(i/8)*100;
+        const x=center.x+r*Math.cos(a),y=center.y+r*Math.sin(a);
+        if(x>=40&&y>=40&&!taken.some(p=>p&&Math.hypot(x-p.x,y-p.y)<84))return {x,y};
+      }
+      return {x:center.x+138,y:center.y};
+    }
     function MultiverseCanvas({mms,mgChanges,manualPos,setManualPos,onOpen,mmColor,onFillMM,onDuplicate,focusId}) {
       const svgRef=useRef(null);
       const dragNode=useRef(null);
@@ -708,12 +747,12 @@
       useEffect(()=>{
         if(svgRef.current)svgRef.current.style.cursor=fillState==="on"?"crosshair":"grab";
       },[fillState]);
-      const autoPos=useMemo(()=>computeLayerLayout(mms),[mms]);
-      const nodePos=useMemo(()=>({...autoPos,...manualPos}),[autoPos,manualPos]);
+      const autoPos=useMemo(()=>mapLayout(mms),[mms]);
+      const nodePos=useMemo(()=>mapPositions(mms,manualPos,autoPos),[mms,autoPos,manualPos]);
       nodePosRef.current=nodePos;
       useEffect(()=>{
         if(!focusId)return;
-        const pos=({...autoPos,...manualPos})[focusId];if(!pos)return;
+        const pos=nodePos[focusId];if(!pos)return;
         const svg=svgRef.current;if(!svg)return;
         requestAnimationFrame(()=>{
           const rect=svg.getBoundingClientRect();if(!rect.width)return;
@@ -744,7 +783,8 @@
           if (dragNode.current){
             didDrag.current=true;
             const v=vtRef.current,cx=(e.clientX-rect.left-v.x)/v.scale,cy=(e.clientY-rect.top-v.y)/v.scale;
-            setManualPos(p=>({...p,[dragNode.current]:{x:cx-dragOffset.current.x,y:cy-dragOffset.current.y}}));
+            const id=dragNode.current;
+            setManualPos(p=>({...p,[id]:{x:cx-dragOffset.current.x,y:cy-dragOffset.current.y}}),id);
           } else if (panRef.current.active){
             setVt({...vtRef.current,x:panRef.current.startVtX+(e.clientX-panRef.current.startX),y:panRef.current.startVtY+(e.clientY-panRef.current.startY)});
           }
@@ -792,7 +832,8 @@
             if(dragNode.current){
               didDrag.current=true;
               const v=vtRef.current,cx=(t.clientX-rect.left-v.x)/v.scale,cy=(t.clientY-rect.top-v.y)/v.scale;
-              setManualPos(p=>({...p,[dragNode.current]:{x:cx-dragOffset.current.x,y:cy-dragOffset.current.y}}));
+              const id=dragNode.current;
+              setManualPos(p=>({...p,[id]:{x:cx-dragOffset.current.x,y:cy-dragOffset.current.y}}),id);
             }else if(panRef.current.active){
               setVt({...vtRef.current,x:panRef.current.startVtX+(t.clientX-panRef.current.startX),y:panRef.current.startVtY+(t.clientY-panRef.current.startY)});
             }
@@ -818,13 +859,16 @@
         };
       },[setManualPos]);
       function onMouseDown(e,id){
-        e.preventDefault();e.stopPropagation();
+        e.stopPropagation();
+        if(e.button!==0)return;
+        e.preventDefault();
         const rect=svgRef.current.getBoundingClientRect(),cur=nodePos[id]||{x:200,y:200},v=vtRef.current;
         dragOffset.current={x:(e.clientX-rect.left-v.x)/v.scale-cur.x,y:(e.clientY-rect.top-v.y)/v.scale-cur.y};
         dragNode.current=id;didDrag.current=false;
       }
       function onMouseUp(e,id){
         e.stopPropagation();
+        if(e.button!==0)return; // A context click belongs to Duplicate.
         if (!didDrag.current){
           if (fillState==="on"&&fillColor){onFillMM(id,fillColor);}
           else if (fillState!=="on"){onOpen(id);}
@@ -872,12 +916,26 @@
                 return <line key={`${pid}-${cid}`} x1={a.x} y1={a.y} x2={b.x-dx/len*r} y2={b.y-dy/len*r} stroke="#374151" strokeWidth="1.5" markerEnd="url(#arr)"/>;
               })}
               {mms.map(mm=>{
-                const p=nodePos[mm.id]||{x:200,y:200},col=mm.customColor||(mm.type==="anchor"?"#6b7280":mm.type==="1"?"#ef4444":mmColor(mm.id)),r=mm.type==="2"?26:mm.type==="anchor"?14:20;
+                const p=nodePos[mm.id]||{x:200,y:200};
+                if(isIntegratedRoot(mm))return (
+                  <g key={mm.id} data-mmid={mm.id} data-integrated-root transform={`translate(${p.x},${p.y})`}
+                    role="button" tabIndex={0} aria-label="Open Integrated" style={{cursor:"pointer"}}
+                    onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onOpen(mm.id);}}}
+                    onMouseDown={e=>onMouseDown(e,mm.id)} onMouseUp={e=>onMouseUp(e,mm.id)}
+                    onContextMenu={e=>e.preventDefault()}>
+                    <circle r="55" style={{fill:"var(--color-surface)",stroke:"var(--color-primary)"}} strokeWidth="2"/>
+                    <circle r="49" style={{fill:"var(--color-primary-soft)",stroke:"var(--color-primary-border)"}}/>
+                    <text textAnchor="middle" dominantBaseline="middle" fontSize="13" fontWeight="bold"
+                      style={{fill:"var(--color-primary-text)"}} className="pointer-events-none select-none">Integrated</text>
+                  </g>
+                );
+                const col=mm.customColor||(mm.type==="anchor"?"#6b7280":mm.type==="1"?"#ef4444":mmColor(mm.id)),r=mm.type==="2"?26:mm.type==="anchor"?14:20;
                 const hasMG=mgChanges&&mgChanges.some(c=>c.mmId===mm.id),stageCol=stageOf(mm)?STAGE_RING[stageOf(mm)]:null;
                 return (
                   <g key={mm.id} data-mmid={mm.id} transform={`translate(${p.x},${p.y})`} onMouseDown={e=>onMouseDown(e,mm.id)} onMouseUp={e=>onMouseUp(e,mm.id)} onContextMenu={e=>{e.preventDefault();e.stopPropagation();const rect=svgRef.current.getBoundingClientRect();setCtxMenu({mmId:mm.id,x:e.clientX-rect.left,y:e.clientY-rect.top});}} style={{cursor:fillState==="on"?"crosshair":"pointer"}}>
                     {hasMG&&<circle r={r+7} fill="none" stroke={col} strokeWidth="1" strokeOpacity="0.25"/>}
                     {stageCol&&<circle r={r+4} fill="none" stroke={stageCol} strokeWidth="1.5" strokeOpacity="0.5" strokeDasharray="3,2"/>}
+                    {mm.type==="integrated"&&<circle r={r+7} fill="none" strokeWidth="1.5" style={{stroke:"var(--color-primary)"}}/>}
                     <circle r={r} fill="#0f172a" stroke={col} strokeWidth={mm.customColor?3:(mm.type==="1"?1.5:2)} strokeDasharray={mm.customColor?"none":(mm.type==="1"?"4,3":"none")}/>
                     <text textAnchor="middle" dominantBaseline="middle" fontSize="9" fill={col} className="pointer-events-none select-none">{mm.name.length>11?mm.name.slice(0,10)+"…":mm.name}</text>
                     {mm.type==="2"&&<text y={r-6} textAnchor="middle" fontSize="7" fill="#6b7280" className="pointer-events-none select-none">MG</text>}
@@ -891,11 +949,12 @@
               <button className="block w-full text-left px-4 py-1.5 text-gray-200 hover:bg-gray-700" onClick={()=>{onDuplicate(ctxMenu.mmId);setCtxMenu(null);}}>Duplicate</button>
             </div>
           )}
-          <div className="absolute bottom-3 left-3 flex gap-3 items-center text-xs text-gray-600">
+          <div className="absolute bottom-3 left-3 right-20 flex flex-wrap gap-x-3 gap-y-1 items-center text-xs text-gray-600 pointer-events-none">
             <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border border-gray-500 inline-block"/>Anchor</span>
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full border border-dashed border-red-500 inline-block"/>Declarative</span>
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full border border-indigo-400 inline-block"/>Procedural</span>
-            <span>drag · scroll/pinch to zoom · click to open</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-3 border-double border-[3px] rounded-full inline-block" style={{borderColor:"var(--color-primary)"}}/>Integrated</span>
+            <span className="hidden md:inline">drag · scroll/pinch to zoom · click to open</span>
           </div>
           <div className="absolute bottom-16 right-3 flex items-center gap-1 text-xs">
             <div className="relative">
@@ -1079,18 +1138,18 @@
       );
     }
 
-    function AnchorExplanationEditor({explanation,onSave}){
+    function AnchorExplanationEditor({explanation,onSave,heading=false}){
       const [draft,setDraft]=React.useState(explanation);
       const [saved,setSaved]=React.useState(false);
       React.useEffect(()=>{setDraft(explanation);},[explanation]);
       return (
         <div className="mb-4">
-          <div className="text-xs text-gray-500 mb-2 tracking-widest">EXPLANATION</div>
-          <textarea value={draft} onChange={e=>{setDraft(e.target.value);setSaved(false);}} rows={4}
-            placeholder="Describe this anchor..."
+          <div className="text-xs text-gray-500 mb-2 tracking-widest">{heading?"DESCRIPTION":"EXPLANATION"}</div>
+          <textarea aria-label={heading?"Integrated description":"Anchor explanation"} value={draft} onChange={e=>{setDraft(e.target.value);setSaved(false);}} rows={4}
+            placeholder={heading?"Describe what connects these mind maps…":"Describe this anchor..."}
             className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-white placeholder-gray-600 text-sm resize-none outline-none focus:border-gray-500"/>
-          <button onClick={()=>{onSave(draft);setSaved(true);}}
-            className="mt-2 bg-gray-700 hover:bg-gray-600 text-white px-4 py-1 rounded text-xs font-bold">
+          <button onClick={()=>{if(onSave(draft)!==false)setSaved(true);}}
+            className={"mt-2 bg-gray-700 hover:bg-gray-600 text-white px-4 py-1 rounded text-xs font-bold"+(heading?" min-h-[2.75rem]":"")}>
             {saved?"SAVED":"SAVE"}
           </button>
         </div>
@@ -1150,7 +1209,7 @@
       );
       // The words for a refusal; the refusal itself is TrackStrat.linkRefusal.
       const why=r=>!r?"":r.code==="own"?"has its own STRAT":r.code==="taken"?`shows ${r.by.name}'s STRAT`:"cannot";
-      const choices=picking&&own&&!link?TrackStrat.linkChoices(mm.id,mms):[];
+      const choices=picking&&own&&!link?TrackStrat.linkChoices(mm.id,mms).filter(c=>!isIntegratedRoot(c.mm)):[];
       return (
         <div data-strat-section className="mb-4">
           <div className="text-xs text-gray-500 mb-1 tracking-widest">STRAT</div>
@@ -1246,8 +1305,47 @@
       );
     }
 
-    function MMDetail({mm,mms,mgChanges,kolbs,mmColor,sirSessionsMap,initialMode,levelTemplates,
-      onBack,onNavigate,onSaveParents,onDetachChild,onAddComment,onRemoveComment,onToggleComment,onSaveStrat,onRemoveStrat,onLinkStrat,onUnlinkStrat,
+    function IntegratedGoal({choices,value,onChange,draft=false}){
+      const current=choices.find(g=>g.id===value);
+      const controlId=React.useId();
+      const [editing,setEditing]=useState(false);
+      const picker=useRef(null),change=useRef(null);
+      useEffect(()=>{if(editing)picker.current?.focus();},[editing]);
+      const done=()=>{setEditing(false);requestAnimationFrame(()=>(change.current||picker.current)?.focus());};
+      const title=g=>(g.parent||"Untitled goal")+" › "+(g.title||"Untitled subgoal");
+      if(current&&!editing&&!draft)return (
+        <div className="mb-4 text-xs">
+          <div className="text-gray-400 mb-1">Leaf subgoal</div>
+          <div className="flex items-start gap-3">
+            <a data-integrated-open className="min-w-0 min-h-[2.75rem] break-words underline font-bold py-3 text-sm"
+              style={{color:"var(--color-primary-text)"}} href={"documentations.html?goal="+encodeURIComponent(current.id)}>
+              {title(current)} ↗
+            </a>
+            <button type="button" ref={change} data-integrated-change onClick={()=>setEditing(true)}
+              className="shrink-0 min-h-[2.75rem] bg-gray-800 hover:bg-gray-700 text-gray-300 rounded px-3 py-2">Change</button>
+          </div>
+        </div>
+      );
+      // Option values index the choices, so ids keep their stored types.
+      return (
+        <div className="mb-4 text-xs">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label htmlFor={controlId} className="text-gray-400">Leaf subgoal</label>
+            {current&&!draft&&<button type="button" className="min-h-[2.75rem] px-2 underline" onClick={done}>Cancel</button>}
+          </div>
+          <select ref={picker} id={controlId} data-integrated-goal className="w-full min-w-0 min-h-[2.75rem] bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm"
+            disabled={!choices.length&&value==null} value={current?choices.indexOf(current):value==null?"":"missing"}
+            onChange={e=>{onChange(e.target.value===""?null:choices[e.target.value].id);if(!draft)done();}}>
+            <option value="">{value!=null&&!draft?"Unlink subgoal":choices.length?"Choose a leaf subgoal…":"No leaf subgoals in Projects"}</option>
+            {value!=null&&!current&&<option value="missing" disabled>Subgoal removed or no longer a leaf</option>}
+            {choices.map((g,i)=><option key={i} value={i}>{title(g)}</option>)}
+          </select>
+        </div>
+      );
+    }
+
+    function MMDetail({mm,mms,mgChanges,kolbs,mmColor,sirSessionsMap,initialMode,levelTemplates,goalChoices,onLinkGoal,
+      onBack,onNavigate,onSaveParents,onAddComment,onRemoveComment,onToggleComment,onSaveStrat,onRemoveStrat,onLinkStrat,onUnlinkStrat,
       onAddLink,onRemoveLink,onNewKolb,onDupeKolb,onDelete,onSetRating,onChangeType,onRename,onUpdateExplanation,onOpenLin,
       sourceDumps,onAddDumpURLLink,onRemoveDumpURLLink,onGoToSourceDump,
       onAddDumpMMLink,onUpdateMMSCOrder,onUpdateMMSCAggOrder,onAddDumpTextBlock,onRemoveDumpTextBlock,onToggleSourceDumpActivation,onToggleUnclear,
@@ -1259,7 +1357,8 @@
          tab is showing. With all three absent the panel renders exactly as it
          always has. */
       embedded,slotTop,slotBottom}) {
-      const [mode,setMode]=useState(initialMode||(mm&&mm.type==="anchor"?"info":"ks03"));
+      const [chosenMode,setMode]=useState(initialMode);
+      const mode=chosenMode==="sc"?"sc":mm.type==="anchor"?"info":chosenMode==="mg"?"mg":"ks03";
       const [newComment,setNewComment]=useState("");
       const [newLink,setNewLink]=useState({label:"",url:""});
       const [showLinkForm,setShowLinkForm]=useState(false);
@@ -1323,8 +1422,17 @@
         return ()=>document.removeEventListener("mouseup",onUp);
       },[dragIdx,dragOverIdx,isLeaf]);
 
+      const detailClass="p-4 max-w-2xl mx-auto overflow-y-auto pb-20 "+(embedded?"h-full":"h-screen-nav");
+      if(isIntegratedRoot(mm))return (
+        <div data-mm-detail={mm.id} data-integrated-detail className={detailClass}>
+          <button onClick={onBack} className="text-gray-500 hover:text-white text-xs mb-3">← back</button>
+          <h2 className="font-bold text-lg mb-4" style={{color:"var(--color-primary-text)"}}>Integrated</h2>
+          <AnchorExplanationEditor heading explanation={mm.explanation||""} onSave={txt=>onUpdateExplanation(mm.id,txt)}/>
+        </div>
+      );
+      const typeRefusal=confirmTypeChange&&TrackMMTree.typePlan(mms,mm.id,confirmTypeChange).reason;
       return (
-        <div data-mm-detail={mm.id} className={"p-4 max-w-2xl mx-auto overflow-y-auto pb-20 "+(embedded?"h-full":"h-screen-nav")}>
+        <div data-mm-detail={mm.id} className={detailClass}>
           {slotTop}
           <div className="flex items-center justify-between mb-3">
             <button onClick={onBack} className="text-gray-500 hover:text-white text-xs">← back</button>
@@ -1344,9 +1452,12 @@
           {confirmTypeChange&&(
             <div className="bg-gray-900 border border-yellow-700 rounded p-3 mb-3">
               <div className="text-xs text-yellow-300 mb-1">Change <span className="font-bold text-white">{mm.name}</span> to {mmTypeLabel(confirmTypeChange)}?</div>
-              <div className="text-xs text-gray-400 mb-2">{confirmTypeChange==="anchor"||confirmTypeChange==="1"?"All linked Kolbs will become unlinked.":confirmTypeChange==="2"?"MG tracking will be enabled.":""}</div>
+              <div role="status" className="text-xs text-gray-400 mb-2">{branchMessage(typeRefusal)||(
+                confirmTypeChange==="integrated"?"This map will join the Integrated branch."+(mm.type==="2"?" Linked Kolbs will become unlinked.":""):
+                confirmTypeChange==="2"?"MG tracking will be enabled.":
+                mm.type==="integrated"&&confirmTypeChange==="1"?"This map will leave the Integrated branch.":"All linked Kolbs will become unlinked.")}</div>
               <div className="flex gap-2">
-                <button data-mm-type-confirm onClick={()=>{onChangeType(mm.id,confirmTypeChange);setConfirmTypeChange(false);}} className="flex-1 bg-yellow-700 hover:bg-yellow-600 text-white py-1.5 rounded text-xs font-bold">CONFIRM</button>
+                <button data-mm-type-confirm disabled={!!typeRefusal} onClick={()=>{onChangeType(mm.id,confirmTypeChange);setConfirmTypeChange(false);}} className="flex-1 disabled:opacity-50 bg-yellow-700 hover:bg-yellow-600 text-white py-1.5 rounded text-xs font-bold">CONFIRM</button>
                 <button onClick={()=>setConfirmTypeChange(false)} className="flex-1 bg-gray-800 text-gray-300 py-1.5 rounded text-xs">CANCEL</button>
               </div>
             </div>
@@ -1365,18 +1476,19 @@
                 }}
               />
             ):(
-              <span className="font-bold text-lg cursor-text" title="Double-click to rename"
+              <span className="font-bold text-lg cursor-text min-w-0 break-words" title="Double-click to rename"
                 onDoubleClick={()=>{setMMNameDraft(mm.name);setEditingMMName(true);}}
               >{mm.name}</span>
             )}
             <span className={`text-xs px-2 py-0.5 rounded ${mm.type==="2"?"bg-indigo-900 text-indigo-300":mm.type==="1"?"bg-red-900 text-red-300":"bg-gray-700 text-gray-300"}`}>{mmTypeLabel(mm.type)}</span>
-            {["anchor","1","2"].filter(t=>t!==mm.type).map(t=>(
+            {MM_TYPES.filter(t=>t!==mm.type).map(t=>(
               <button key={t} data-mm-type-to={t} onClick={()=>setConfirmTypeChange(t)} className="text-xs px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-400 border border-gray-700 ml-1">→ {mmTypeLabel(t)}</button>
             ))}
             {stageOf(mm)&&<span data-mm-stage-badge className={`text-xs px-2 py-0.5 rounded ${STAGE_COLORS[stageOf(mm)]||""}`}>{stageOf(mm)==="sir"?"SIR":stageOf(mm)==="finished"?"FINISHED":`S${stageOf(mm)}`}</span>}
             {mm.type==="2"&&mm.rating!=null&&<span className="text-xs px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 font-bold tracking-wide">LV {mm.rating}</span>}
           </div>
 
+          {mm.type==="integrated"&&<IntegratedGoal choices={goalChoices} value={mm.integratedGoalId} onChange={id=>onLinkGoal(mm.id,id)}/>}
           <div className="flex gap-1 mb-4">
             {(mm.type==="anchor"?[["info","INFO"],["sc","S&C"]]:[["ks03","KS03"],["mg","MG"],["sc","S&C"]]).map(([m,l])=>(
               <button key={m} data-mm-mode={m} onClick={()=>setMode(m)}
@@ -1387,7 +1499,7 @@
           {mm.type==="anchor"&&mode==="info"&&(<>
             <AnchorExplanationEditor explanation={mm.explanation||""} onSave={txt=>onUpdateExplanation(mm.id,txt)}/>
             <div className="mb-4">
-              <ConnectionsPicker mms={mms} mm={mm} onSaveParents={onSaveParents} onDetachChild={onDetachChild} mmColor={mmColor}/>
+              <ConnectionsPicker mms={mms} mm={mm} onSaveParents={onSaveParents} mmColor={mmColor}/>
             </div>
             <div className="mb-4">
               <div className="text-xs text-gray-500 mb-1 tracking-widest">COMMENTS</div>
@@ -1458,7 +1570,7 @@
             )}
 
             <div className="mb-4">
-              <ConnectionsPicker mms={mms} mm={mm} onSaveParents={onSaveParents} onDetachChild={onDetachChild} mmColor={mmColor}/>
+              <ConnectionsPicker mms={mms} mm={mm} onSaveParents={onSaveParents} mmColor={mmColor}/>
             </div>
 
             <div className="mb-4">
@@ -1514,7 +1626,7 @@
           </>)}
 
           {mm.type!=="anchor"&&mode==="mg"&&(<>
-            {mm.type!=="2"&&<div className="bg-gray-900 border border-red-900 rounded p-3 text-xs text-red-300">Declarative — no MG.</div>}
+            {mm.type!=="2"&&<div className="bg-gray-900 border border-red-900 rounded p-3 text-xs text-red-300">{mmTypeLabel(mm.type)} — no MG.</div>}
             {mm.type==="2"&&(<>
               <div className="bg-gray-900 border border-emerald-800 rounded p-3 mb-4">
                 <div className="text-xs text-emerald-400 mb-1">CURRENT MG</div>
@@ -2212,8 +2324,11 @@
       );
     }
 
+    const rootStyle={backgroundColor:"var(--color-primary-soft)",color:"var(--color-primary-text)",
+      boxShadow:"inset 3px 0 var(--color-primary)",fontWeight:700};
     function SrchMMNode({node, depth, mmColor, onOpen, onArrange, focusId, onClearFocus}) {
       const {mm, children} = node;
+      const heading=isIntegratedRoot(mm);
       const [open, setOpen] = React.useState(true);
       const [hov, setHov] = React.useState(false);
       const [arrangeDragOver, setArrangeDragOver] = React.useState(null);
@@ -2228,8 +2343,11 @@
       },[isFocused]);
       return (
         <div className="relative">
-          <div ref={isFocused?nodeRef:null} style={{paddingLeft: depth * 16}}
+          <div ref={isFocused?nodeRef:null} style={heading?rootStyle:{paddingLeft:depth*16}}
             data-srch-mm={mm.id} data-srch-focused={isFocused?"true":undefined}
+            data-integrated-root={heading||undefined}
+            role="button" tabIndex={0}
+            onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onOpen(mm.id);}}}
             className={`flex items-center gap-2 py-1.5 px-2 rounded hover:bg-gray-800 cursor-pointer${isFocused?" bg-indigo-900/40 outline outline-1 outline-indigo-700/50":""} ${arrangeDragOver==='before'?'border-t-2 border-green-500':arrangeDragOver==='after'?'border-b-2 border-green-500':''}`}
             onClick={() => onOpen(mm.id)}
             onMouseEnter={() => setHov(true)}
@@ -2252,10 +2370,10 @@
               setArrangeDragOver(null);
             }}>
             <div className="w-2 h-2 rounded-full shrink-0"
-              style={{backgroundColor: mm.type==="1" ? "#ef4444" : mmColor(mm.id)}}/>
-            <span className="text-sm">{mm.name}</span>
+              style={{backgroundColor:heading?"var(--color-primary)":mm.type==="1" ? "#ef4444" : mmColor(mm.id)}}/>
+            <span className="text-sm min-w-0 break-words">{mm.name}</span>
             {mm.unclear&&<span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-900 text-red-400 ml-1" title="In progress">IN PRO</span>}
-            <span className="text-xs text-gray-600">T{mm.type}</span>
+            <span className="text-xs text-gray-600">{heading?"ROOT":mm.type==="integrated"?mmTypeLabel(mm.type):"T"+mm.type}</span>
             {children.length > 0 && (
               <span
                 className="text-xs text-gray-500 ml-1 cursor-pointer hover:text-white"
@@ -2263,7 +2381,7 @@
                 {open ? "▼" : "▶"} {children.length}
               </span>
             )}
-            {hov && (
+            {hov && !heading && (
               <span
                 draggable
                 onDragStart={e => {
@@ -2372,6 +2490,7 @@
     const mmdirDot=(mm,mmColor)=>mm.type==="anchor"?"#6b7280":mm.type==="1"?"#ef4444":mmColor(mm.id);
 
     function MMDirRow({mm,depth,path,ctx}){
+      const heading=isIntegratedRoot(mm);
       const kids=(ctx.index.get(mm.id)||[]).filter(k=>!ctx.filtering||ctx.matchSet.has(k.id));
       // drawn once where it repeats on its own branch, and the branch ends
       const loop=path.slice(0,-1).includes(mm.id);
@@ -2385,6 +2504,7 @@
       return (
         <div>
           <div data-mmdir-row={String(mm.id)} data-mmdir-hit={hit}
+            data-integrated-root={heading||undefined}
             data-mmdir-path={pathKey} data-mmdir-state={state} data-mmdir-loop={loop?"true":undefined}
             data-mmdir-line={line?(line.edgeBefore?"before":"after"):undefined}
             data-mmdir-depth={line?line.depth:undefined}
@@ -2392,10 +2512,10 @@
             className={"mmdir-row flex items-center gap-1.5 rounded px-1 py-1 text-xs cursor-pointer "
               +(open?"bg-gray-800 text-gray-100":"text-gray-400 hover:bg-gray-800/60 hover:text-gray-200")
               +(mm.id===ctx.focusId?" outline outline-1 outline-indigo-700/50 bg-indigo-900/40":"")}
-            style={{paddingLeft:"calc(4px + "+depth+" * 14px)","--mmdir-line-left":line?(4+line.depth*14)+"px":undefined}}
+            style={{...(heading&&!hit?rootStyle:{}),paddingLeft:"calc(4px + "+depth+" * 14px)","--mmdir-line-left":line?(4+line.depth*14)+"px":undefined}}
             title={loop?"Already above this row — its branch is drawn there":mm.name}
-            onMouseDown={e=>{if(!loop)ctx.press(e,"mouse",mm,path);}}
-            onTouchStart={e=>{if(!loop)ctx.press(e,"touch",mm,path);}}
+            onMouseDown={e=>{if(!loop&&!heading)ctx.press(e,"mouse",mm,path);}}
+            onTouchStart={e=>{if(!loop&&!heading)ctx.press(e,"touch",mm,path);}}
             onContextMenu={e=>{if(ctx.drag)e.preventDefault();}}
             onClick={()=>ctx.openRow(mm.id,path)}>
             <button type="button" data-mmdir-caret={String(mm.id)} aria-label={folded?"Unfold":"Fold"}
@@ -2403,8 +2523,10 @@
               className={"w-3 shrink-0 text-[9px] "+(kids.length&&!loop?"text-gray-500 hover:text-gray-200":"invisible")}>
               {folded?"▸":"▾"}
             </button>
-            <span className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor:mmdirDot(mm,ctx.mmColor)}}/>
-            <span className="flex-1 min-w-0 truncate">{mm.name}</span>
+            <span className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor:heading?"var(--color-primary)":mmdirDot(mm,ctx.mmColor)}}/>
+            <span role="button" tabIndex={0} className="flex-1 min-w-0 truncate"
+              onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();ctx.openRow(mm.id,path);}}}>{mm.name}</span>
+            {heading&&<span className="text-[10px]">ROOT</span>}
             {loop&&<span className="text-[10px] text-gray-500">↻</span>}
             {!loop&&kids.length>0&&<span className="text-[10px] text-gray-600">{kids.length}</span>}
           </div>
@@ -2522,7 +2644,7 @@
           if(!d)return null;
           const el=document.elementFromPoint(x,y);
           if(!el)return null;
-          if(el.closest("[data-mmdir-root-drop]"))return d.fromId==null?null:{kind:"top"};
+          if(el.closest("[data-mmdir-root-drop]"))return d.fromId==null?null:{kind:"top",refused:TrackMMTree.moveRefusal(live.mms,d.ids,d.fromId,null)};
           const row=el.closest("[data-mmdir-row]");
           if(row){
             if(d.pathKey){const line=treeLine(row,x,y);if(line!==undefined)return line;}
@@ -2653,6 +2775,7 @@
             const where="“"+(live.byId.get(target)||{}).name+"”";
             if(why==="self")say(ids.length===1?"Can't move "+who+" into itself.":"Can't move "+who+" into "+where+": it is one of them.");
             else if(why==="inside")say("Can't move "+who+" into "+where+": "+where+" is inside "+(ids.length===1?"it.":"one of them."));
+            else if(branchMessage(why))say(branchMessage(why));
             return;
           }
           if(hit.kind==="place")live.onPlace(ids[0],fromId,target,hit.targetId,hit.before);
@@ -2849,7 +2972,8 @@
                   every row down under the pointer the moment a drag began. */}
               <div className="mmdir-bar-top flex items-center gap-2 p-2">
                 {drag&&drag.phase==="drag"?(
-                  <div data-mmdir-root-drop data-mmdir-hit={hit&&hit.kind==="top"?"top":undefined}
+                  <div data-mmdir-root-drop data-mmdir-hit={hit&&hit.kind==="top"?(hit.refused?"refused":"top"):undefined}
+                    style={hit?.kind==="top"&&hit.refused?{borderColor:"var(--color-danger)",backgroundColor:"var(--color-danger-soft)"}:undefined}
                     className="mmdir-root-drop flex h-8 min-w-0 flex-1 items-center rounded border border-dashed border-gray-700 px-2 text-xs text-gray-400">
                     <span className="truncate">⌂ Top level{drag.fromId!=null?" — out of “"+name(drag.fromId)+"”":""}</span>
                   </div>
@@ -3634,7 +3758,34 @@
       const dumpDeepLinkRef=useRef(false);
       const mmDeepLinkRef=useRef(false);
 
-      const mmMap=useMemo(()=>Object.fromEntries(mms.map(m=>[m.id,m])),[mms]);
+      // Keep the heading available in an untouched workspace without adding
+      // a record on load. Reserve its numeric id after _bumpUid, per slot.
+      const draftRoot=useRef(null);
+      const root=mms.find(isIntegratedRoot)||draftRoot.current?.mm;
+      const treeMms=useMemo(()=>root&&!mms.includes(root)?[...mms,root]:mms,[root,mms]);
+      const studyMaps=useMemo(()=>mms.filter(m=>!isIntegratedRoot(m)),[mms]);
+      const mmMap=useMemo(()=>Object.fromEntries(treeMms.map(m=>[m.id,m])),[treeMms]);
+      const goals=loadedSlot?.goals;
+      const goalChoices=useMemo(()=>TrackMMTree.leafSubgoals(goals),[goals]);
+      const savePositions=useCallback((update,id)=>{
+        const draft=draftRoot.current?.mm;
+        if(draft&&(id==null||String(id)===String(draft.id)))
+          setMms(p=>p.some(isIntegratedRoot)?p:[...p,draft]);
+        setManualPos(update);
+      },[]);
+      // Commit the heading with the first edge or description. A refused
+      // operation or an unrelated edit must never materialize the draft.
+      function editTree(write){
+        setMms(prev=>{
+          const draft=draftRoot.current?.mm;
+          const tree=draft&&!prev.some(isIntegratedRoot)?[...prev,draft]:prev;
+          const next=write(tree);
+          if(next===tree)return prev;
+          if(tree!==prev&&next.includes(draft)&&!next.some(m=>TrackMMTree.parentsOf(m).includes(draft.id)))
+            return next.filter(m=>m!==draft);
+          return next;
+        });
+      }
       const selectedKolb=useMemo(()=>kolbs.find(k=>k.id===selectedKolbId)||null,[kolbs,selectedKolbId]);
       const kolbMap=useMemo(()=>Object.fromEntries(kolbs.map(k=>[k.id,k])),[kolbs]);
       // What is DRAWN: a Procedural MM's sessions are left out. `sessions`
@@ -3806,6 +3957,23 @@
 
       function _loadSlot(slot){
         _bumpUid(slot);
+        const maps=slot.mms||[];
+        if(maps.some(isIntegratedRoot))draftRoot.current=null;
+        else {
+          // A deleted map can leave a position or a dangling parent reference.
+          // Avoid accidentally adopting either as the new heading's identity.
+          const used=new Set(Object.keys(slot.pos||{}));
+          for(const m of maps){
+            used.add(String(m.id));
+            for(const pid of TrackMMTree.parentsOf(m))used.add(String(pid));
+          }
+          if(!draftRoot.current||draftRoot.current.slot!==slot.id||used.has(String(draftRoot.current.mm.id))){
+            let id=nid();
+            while(used.has(String(id))&&Number.isSafeInteger(id))id=nid();
+            draftRoot.current={slot:slot.id,mm:{id,name:"Integrated",type:"anchor",integratedRoot:true,
+              parentIds:[],rating:null,explanation:"",scBlocksOrder:[],scAggBlocksOrder:[],sourceDumpActivated:false}};
+          }
+        }
         setLoadedSlot(slot);
         const fresh=(set,val)=>set(prev=>sameSlotValue(prev,val)?prev:val);
         fresh(setSessions,slot.sessions||[]);
@@ -3844,7 +4012,7 @@
       }
 
       function setMMRating(mmId,rating){setMms(p=>p.map(m=>m.id===mmId?{...m,rating}:m));}
-      function setMMColor(mmId,color){setMms(p=>p.map(m=>m.id===mmId?{...m,customColor:color}:m));}
+      function setMMColor(mmId,color){if(!isIntegratedRoot(mmMap[mmId]))setMms(p=>p.map(m=>m.id===mmId?{...m,customColor:color}:m));}
       // The source-dump writers are defined ONCE, in source-dump-core.js, and
       // shared with the copy of this page's SOURCE DUMP view on
       // true-storage.html: the same click must store the same thing on either
@@ -3907,7 +4075,7 @@
       // tags naming it are deliberately left alone: they read "source removed".
       function deleteDumpEntry(dumpId){setSourceDumps(p=>TrackSourceDump.withoutEntry(p,dumpId));}
       function renameDumpEntry(dumpId,title){setSourceDumps(p=>TrackSourceDump.withTitle(p,dumpId,title));}
-      function renameMMFn(mmId,name){if(!name.trim())return;setMms(p=>p.map(m=>m.id===mmId?{...m,name:name.trim()}:m));}
+      function renameMMFn(mmId,name){if(!name.trim()||isIntegratedRoot(mmMap[mmId]))return;setMms(p=>p.map(m=>m.id===mmId?{...m,name:name.trim()}:m));}
       // A Procedural MM stored in SIR or FINISHED reads as S4, its sessions
       // hidden (stageOf / liveSessions). Moving it to another phase takes it
       // out of SIR for real — and leaving SIR has always ended the run and
@@ -4009,13 +4177,16 @@
       }
       function addMM(){
         if (!newMM.name.trim()) return;
+        const parentIds=TrackMMTree.newParents(treeMms,newMM.type,newMM.parentIds);
+        if(!parentIds)return;
         const day=today();
         const id=nid();
-        const curAuto=computeLayerLayout(mms);
-        const curPos={...curAuto,...manualPos};
-        const parentPoss=newMM.parentIds.filter(pid=>curPos[pid]).map(pid=>curPos[pid]);
+        const curPos=mapPositions(treeMms,manualPos);
+        const parentPoss=parentIds.filter(pid=>curPos[pid]).map(pid=>curPos[pid]);
         let initPos;
-        if(parentPoss.length>0){
+        if(parentIds.includes(root.id)){
+          initPos=nextRootPosition(curPos,root.id);
+        } else if(parentPoss.length>0){
           const cx=parentPoss.reduce((s,p)=>s+p.x,0)/parentPoss.length;
           const cy=parentPoss.reduce((s,p)=>s+p.y,0)/parentPoss.length;
           const dx=cx-360,dy=cy-260;
@@ -4023,17 +4194,19 @@
           const od=160;
           initPos=dist<10?{x:cx,y:cy+od}:{x:cx+(dx/dist)*od,y:cy+(dy/dist)*od};
         } else {
-          const vals=Object.values(curPos);
+          const vals=Object.entries(curPos).filter(([key])=>key!==String(root.id)).map(([,p])=>p);
           initPos=vals.length?{x:Math.max(...vals.map(p=>p.x))+150,y:vals.reduce((s,p)=>s+p.y,0)/vals.length}:{x:360,y:260};
         }
-        const parentsToActivate=newMM.parentIds.filter(pid=>{
+        const parentsToActivate=parentIds.filter(pid=>{
+          if(pid===root.id)return false;
           const parentIsLeaf=isLeafMM(pid,mms);
           const parentHasSC=(sourceDumps||[]).some(d=>(d.mmLinks||[]).some(l=>l.mmId===pid&&scLinkHasContent(l)));
           return parentIsLeaf&&parentHasSC;
         });
-        setMms(p=>{
+        editTree(p=>{
           const updatedParents=p.map(m=>parentsToActivate.includes(m.id)?{...m,sourceDumpActivated:true}:m);
-          return [...updatedParents,{id,name:newMM.name.trim(),type:newMM.type,parentIds:[...newMM.parentIds],createdAt:day,currentMG:"",explanation:newMM.type==="anchor"?newMM.explanation.trim():"",comments:[],links:[],ksStage:newMM.type==="anchor"?null:(newMM.ksStage||null),rating:null,scBlocksOrder:[],scAggBlocksOrder:[],sourceDumpActivated:false,unclear:false}];
+          const added=[...updatedParents,{id,name:newMM.name.trim(),type:newMM.type,parentIds,createdAt:day,currentMG:"",explanation:newMM.type==="anchor"?newMM.explanation.trim():"",comments:[],links:[],ksStage:newMM.type==="anchor"?null:(newMM.ksStage||null),rating:null,scBlocksOrder:[],scAggBlocksOrder:[],sourceDumpActivated:false,unclear:false}];
+          return newMM.type==="integrated"&&newMM.goalId!=null?TrackMMTree.withGoal(added,id,newMM.goalId,goals):added;
         });
         setManualPos(p=>({...p,[id]:initPos}));
         if (newMM.ksStage==="sir"&&newMM.type!=="anchor"&&!isProcedural(newMM)) setSessions(p=>[...p,...SIR_INTERVALS.map((iv,i)=>({id:nid(),mmId:id,date:addDays(day,iv),repIndex:i,done:false,skipped:false}))]);
@@ -4045,26 +4218,43 @@
            parent chosen in the form, which the user may have changed — and
            not the bare selectedMM id, which can outlive an MM deleted in
            another tab. */
-        if(!currentMM){goToView("srch");setSrchFocusId(id);}
+        if(!currentMM){
+          goToView("srch");
+          if(newMM.type==="integrated"&&TrackViewport.isPhone())setSrchSubView("list");
+          setSrchFocusId(id);
+        }
       }
       function deleteMMFn(mmId){
-        setMms(p=>p.filter(m=>m.id!==mmId).map(m=>({...m,parentIds:(m.parentIds||[]).filter(p=>p!==mmId)})));
+        if(!mmMap[mmId]||isIntegratedRoot(mmMap[mmId]))return;
+        setMms(p=>TrackMMTree.withoutMM(p,mmId));
         setSessions(p=>p.filter(s=>s.mmId!==mmId));setSelectedMM(null);
       }
       function duplicateMM(mmId){
-        const src=mmMap[mmId];if(!src)return;
+        const src=mmMap[mmId];if(!src||isIntegratedRoot(src))return;
+        const parentIds=src.type==="integrated"?TrackMMTree.newParents(treeMms,src.type):src.parentIds;
         const day=today();
         const newId=nid();
         const m=src.name.match(/^(.*) \(copy(?: (\d+))?\)$/);
         const newName=m?`${m[1]} (copy ${m[2]?parseInt(m[2])+1:2})`:src.name+" (copy)";
-        setMms(p=>[...p,{...src,id:newId,name:newName,createdAt:day}]);
+        editTree(p=>[...p,{...src,id:newId,name:newName,parentIds,createdAt:day}]);
+        if(src.type==="integrated"){
+          const pos=nextRootPosition(mapPositions(treeMms,manualPos),root.id);
+          setManualPos(p=>({...p,[newId]:pos}));
+        }
         // A Procedural MM has no SIR, so its copy gets no sessions — whatever
         // its stored stage says. The copy reads as S4, like its source.
         if(src.ksStage==="sir"&&src.type!=="anchor"&&!isProcedural(src))
           setSessions(p=>[...p,...SIR_INTERVALS.map((iv,i)=>({id:nid(),mmId:newId,date:addDays(day,iv),repIndex:i,done:false,skipped:false}))]);
       }
-      function saveParents(mmId,pids){setMms(p=>p.map(m=>m.id===mmId?{...m,parentIds:pids}:m));}
-      function detachChild(childId,parentId){setMms(p=>p.map(m=>m.id===childId?{...m,parentIds:(m.parentIds||[]).filter(x=>x!==parentId)}:m));}
+      function saveParents(mmId,pids,kids){
+        editTree(p=>TrackMMTree.connectionPlan(p,mmId,pids,kids).mms);
+      }
+      function linkGoal(mmId,goalId){
+        const map=mmMap[mmId];
+        if(map?.type!=="integrated"||map.integratedGoalId===goalId)return;
+        if(goalId===null&&(map.integratedGoalId==null||!window.confirm("Unlink this subgoal from the mind map? The subgoal stays in Projects.")))return;
+        setMms(p=>TrackMMTree.withGoal(p,mmId,goalId,goals));
+      }
       function addComment(mmId,text){if (!text.trim()) return;setMms(p=>p.map(m=>m.id===mmId?{...m,comments:[...(m.comments||[]),{id:nid(),text:text.trim(),date:today()}]}:m));}
       function removeComment(mmId,cid){setMms(p=>p.map(m=>m.id===mmId?{...m,comments:(m.comments||[]).filter(c=>c.id!==cid)}:m));}
       function toggleComment(mmId,cid){setMms(p=>p.map(m=>m.id===mmId?{...m,comments:(m.comments||[]).map(c=>c.id===cid?{...c,done:!c.done}:c)}:m));}
@@ -4106,28 +4296,44 @@
         if(!window.confirm('Remove this link from the mind map?')) return;
         setMms(p=>p.map(m=>m.id===mmId?{...m,links:(m.links||[]).filter(l=>l.id!==lid)}:m));
       }
-      function updateMMExplanation(mmId,text){setMms(p=>p.map(m=>m.id===mmId?{...m,explanation:text}:m));}
+      function updateMMExplanation(mmId,text){
+        const map=mmMap[mmId];
+        if(!map||map.explanation===text)return;
+        if(isIntegratedRoot(map)&&!text.trim()&&map.explanation&&!window.confirm("Clear the Integrated description?"))return false;
+        editTree(p=>p.map(m=>m.id===mmId?{...m,explanation:text}:m));
+      }
       function changeMMType(mmId,newType){
+        const plan=TrackMMTree.typePlan(treeMms,mmId,newType);
+        if(plan.reason||plan.mms===treeMms)return;
+        // Decide the graph change before touching Kolbs or any other data.
+        const changeMap=patch=>editTree(p=>{
+          const next=TrackMMTree.typePlan(p,mmId,newType).mms;
+          return next===p||!patch?next:next.map(m=>m.id===mmId?{...m,...patch(m)}:m);
+        });
+        if(["integrated","1"].includes(newType)&&["integrated","1"].includes(mmMap[mmId].type)){
+          changeMap();
+          return;
+        }
         if (newType==="anchor"){
           const linkedKolbIds=kolbs.filter(k=>k.mmId===mmId).map(k=>k.id);
           const currentMM=mms.find(m=>m.id===mmId);
           setKolbs(p=>p.map(k=>k.mmId===mmId?{...k,mmId:null}:k));
-          setMms(p=>p.map(m=>m.id===mmId?{...m,type:"anchor",currentMG:"",ksStage:null,_savedKolbIds:linkedKolbIds,_savedKsStage:currentMM?.ksStage,_savedCurrentMG:currentMM?.currentMG}:m));
-        } else if (newType==="1"){
+          changeMap(()=>({currentMG:"",ksStage:null,_savedKolbIds:linkedKolbIds,_savedKsStage:currentMM?.ksStage,_savedCurrentMG:currentMM?.currentMG}));
+        } else if (newType==="1"||newType==="integrated"){
           const mm=mms.find(m=>m.id===mmId);
           const currentLinkedKolbIds=kolbs.filter(k=>k.mmId===mmId).map(k=>k.id);
           const savedKolbIds=mm?._savedKolbIds||[];
           const savedKsStage=mm?._savedKsStage;
           const savedCurrentMG=mm?._savedCurrentMG;
           setKolbs(p=>p.map(k=>k.mmId===mmId?{...k,mmId:null}:savedKolbIds.includes(k.id)?{...k,mmId}:k));
-          setMms(p=>p.map(m=>m.id===mmId?{...m,type:"1",currentMG:"",ksStage:savedKsStage!=null?savedKsStage:m.ksStage,_savedKolbIds:savedKolbIds.length>0?savedKolbIds:currentLinkedKolbIds,_savedKsStage:savedKsStage!=null?savedKsStage:m.ksStage,_savedCurrentMG:savedCurrentMG!=null?savedCurrentMG:m.currentMG}:m));
+          changeMap(m=>({currentMG:"",ksStage:savedKsStage!=null?savedKsStage:m.ksStage,_savedKolbIds:savedKolbIds.length>0?savedKolbIds:currentLinkedKolbIds,_savedKsStage:savedKsStage!=null?savedKsStage:m.ksStage,_savedCurrentMG:savedCurrentMG!=null?savedCurrentMG:m.currentMG}));
         } else {
           const mm=mms.find(m=>m.id===mmId);
           const savedKolbIds=mm?._savedKolbIds||[];
           const savedKsStage=mm?._savedKsStage;
           const savedCurrentMG=mm?._savedCurrentMG;
           if (savedKolbIds.length>0){setKolbs(p=>p.map(k=>savedKolbIds.includes(k.id)?{...k,mmId}:k.mmId===mmId?{...k,mmId:null}:k));}
-          setMms(p=>p.map(m=>m.id===mmId?{...m,type:"2",ksStage:savedKsStage!=null?savedKsStage:m.ksStage,currentMG:savedCurrentMG!=null?savedCurrentMG:m.currentMG,_savedKolbIds:undefined,_savedKsStage:undefined,_savedCurrentMG:undefined}:m));
+          changeMap(m=>({ksStage:savedKsStage!=null?savedKsStage:m.ksStage,currentMG:savedCurrentMG!=null?savedCurrentMG:m.currentMG,_savedKolbIds:undefined,_savedKsStage:undefined,_savedCurrentMG:undefined}));
         }
       }
       // A Kolb ARRIVING on a Procedural MM sends it back to S1 (docs/CONCEPTS.md:
@@ -4194,16 +4400,25 @@
          the next time +MM is pressed from the canvas. Read from currentMM, the MM
          the panel is drawing, never the bare selectedMM id: that can outlive its
          MM when another tab deletes it, and would store a parent naming nothing. */
-      const openAddMM=()=>{setNewMM(p=>({...p,parentIds:currentMM?[currentMM.id]:[]}));setAddMMModal(true);};
+      const openAddMM=()=>{
+        const parentIds=currentMM?[currentMM.id]:[];
+        setNewMM(p=>({...p,parentIds,type:TrackMMTree.newParents(treeMms,p.type,parentIds)?p.type:"integrated"}));
+        setAddMMModal(true);
+      };
+      const parentOptions=useMemo(()=>addMMModal?TrackMMTree.parentOptions(treeMms,newMM.type):[],[treeMms,addMMModal,newMM.type]);
+      const chooseType=type=>{
+        const allowed=new Set(TrackMMTree.parentOptions(treeMms,type).map(m=>m.id));
+        setNewMM(p=>({...p,type,parentIds:type==="integrated"?p.parentIds:p.parentIds.filter(id=>allowed.has(id))}));
+      };
 
       // onNavigate opens another mind map in place — a STRAT's name does. It
       // works because every <MMDetail> is keyed by mind map and opens on
       // `selectedMMMode`, which openMM sets in the same step: an unkeyed panel
       // kept the tab it was on, and an anchor shown on KS03 draws nothing.
       const mmDetailProps={
-        mms,mgChanges,kolbs,mmColor,sirSessionsMap,levelTemplates,
+        mms:treeMms,mgChanges,kolbs,mmColor,sirSessionsMap,levelTemplates,goalChoices,onLinkGoal:linkGoal,
         onBack:()=>setSelectedMM(null),onNavigate:(id,mode)=>openMM(id,mode||selectedMMMode),
-        onSaveParents:saveParents,onDetachChild:detachChild,
+        onSaveParents:saveParents,
         onAddComment:addComment,onRemoveComment:removeComment,onToggleComment:toggleComment,
         onSaveStrat:saveStrat,onRemoveStrat:removeStrat,onLinkStrat:linkStrat,onUnlinkStrat:unlinkStrat,
         onAddLink:addLink,onRemoveLink:removeLink,
@@ -4391,7 +4606,7 @@
                   })()}
                 </div>
               )}
-              {ks02SubView==="wheel"&&<KS02Wheel mms={mms} onSelectStage={s=>setKs02SelectedStage(p=>p===s?null:s)} selectedStage={ks02SelectedStage}/>}
+              {ks02SubView==="wheel"&&<KS02Wheel mms={studyMaps} onSelectStage={s=>setKs02SelectedStage(p=>p===s?null:s)} selectedStage={ks02SelectedStage}/>}
               {ks02SubView==="wheel"&&ks02SelectedStage&&(
                 <div className="mt-2">
                   <div className="text-xs mb-2 font-bold tracking-widest" style={{color:STAGE_RING[ks02SelectedStage]||"#9ca3af"}}>
@@ -4422,10 +4637,10 @@
                   ))}
                 </div>
               )}
-              {ks02SubView==="wheel"&&mms.filter(m=>!stageOf(m)).length>0&&(
+              {ks02SubView==="wheel"&&studyMaps.some(m=>!stageOf(m))&&(
                 <div className="mt-4">
                   <div className="text-xs text-gray-600 mb-2 tracking-widest">UNASSIGNED</div>
-                  {mms.filter(m=>!stageOf(m)).map(mm=>(
+                  {studyMaps.filter(m=>!stageOf(m)).map(mm=>(
                     <div key={mm.id} onClick={()=>openMM(mm.id,"ks03")} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded px-3 py-2 mb-1 cursor-pointer hover:border-gray-600 opacity-40">
                       <div className="flex items-center gap-2">
                         <div className="w-2 h-2 rounded-full" style={{backgroundColor:mm.type==="1"?"#ef4444":mmColor(mm.id)}}/>
@@ -4568,10 +4783,10 @@
                 </div>
               </div>
               {ks03SubView==="multiverse"&&(
-                <MultiverseCanvas mms={mms} mgChanges={mgChanges} manualPos={manualPos} setManualPos={setManualPos} onOpen={id=>openMM(id,"ks03")} mmColor={mmColor} onFillMM={setMMColor} onDuplicate={duplicateMM}/>
+                <MultiverseCanvas mms={treeMms} mgChanges={mgChanges} manualPos={manualPos} setManualPos={savePositions} onOpen={id=>openMM(id,"ks03")} mmColor={mmColor} onFillMM={setMMColor} onDuplicate={duplicateMM}/>
               )}
               {ks03SubView==="sourcedump"&&(
-                <SourceDumpView sourceDumps={sourceDumps} mms={mms} mmColor={mmColor}
+                <SourceDumpView sourceDumps={sourceDumps} mms={studyMaps} mmColor={mmColor}
                   dumpPath={dumpPath} setDumpPath={setDumpPath}
                   onAddEntry={addDumpEntry} onDeleteEntry={deleteDumpEntry} onRename={renameDumpEntry}
                   onAddMMLink={addDumpMMLink} onRemoveMMLink={removeDumpMMLink}
@@ -4661,11 +4876,11 @@
             );
             if(view!=="srch")return null;
             if(srchSubView==="directory")return (
-              <MMDirectoryView mms={mms} mmColor={mmColor} openId={currentMM?currentMM.id:null}
+              <MMDirectoryView mms={treeMms} mmColor={mmColor} openId={currentMM?currentMM.id:null}
                 onOpen={id=>openMM(id,"ks03")}
-                onNest={(ids,fromId,targetId)=>setMms(p=>TrackMMTree.withNested(p,ids,fromId,targetId))}
-                onArrange={(ids,targetId,before,listId)=>setMms(p=>TrackMMTree.withArranged(p,ids,targetId,before,listId))}
-                onPlace={(id,fromId,parentId,targetId,before)=>setMms(p=>TrackMMTree.withPlaced(p,id,fromId,parentId,targetId,before))}
+                onNest={(ids,fromId,targetId)=>editTree(p=>TrackMMTree.withNested(p,ids,fromId,targetId))}
+                onArrange={(ids,targetId,before,listId)=>editTree(p=>TrackMMTree.withArranged(p,ids,targetId,before,listId))}
+                onPlace={(id,fromId,parentId,targetId,before)=>editTree(p=>TrackMMTree.withPlaced(p,id,fromId,parentId,targetId,before))}
                 focusId={srchFocusId} onClearFocus={()=>setSrchFocusId(null)}
                 subTabs={srchTabs}
                 renderPage={(top,bottom,up)=>currentMM?(
@@ -4683,11 +4898,11 @@
                   {srchTabs}
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto">
-                  <SrchView mms={mms} mmColor={mmColor} onOpen={id=>openMM(id,"ks03")} focusId={srchFocusId} onClearFocus={()=>setSrchFocusId(null)}
+                  <SrchView mms={treeMms} mmColor={mmColor} onOpen={id=>openMM(id,"ks03")} focusId={srchFocusId} onClearFocus={()=>setSrchFocusId(null)}
                     onArrange={(draggedId, targetId, insertBefore) => {
                       // The one reorder (mm-tree-core.js), pinned against a verbatim
                       // copy of the inline code that lived here; DIRECTORY uses it too.
-                      setMms(prev => TrackMMTree.withArranged(prev, [draggedId], targetId, insertBefore));
+                      editTree(prev => TrackMMTree.withArranged(prev, [draggedId], targetId, insertBefore));
                     }}/>
                 </div>
               </div>
@@ -4719,15 +4934,16 @@
 
           {addMMModal&&(
             <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 overflow-y-auto">
-              <div data-new-mm-modal className="bg-gray-900 border border-gray-700 rounded-lg p-5 w-full max-w-sm my-4">
+              <div data-new-mm-modal role="dialog" aria-label="New mind map" className="bg-gray-900 border border-gray-700 rounded-lg p-5 w-full max-w-sm my-auto">
                 <div className="font-bold mb-4 tracking-widest text-xs">NEW MIND MAP</div>
                 <input value={newMM.name} onChange={e=>setNewMM(p=>({...p,name:e.target.value}))} placeholder="MM name"
                   className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 mb-3 text-white placeholder-gray-600 text-sm"/>
-                <div className="flex gap-2 mb-3">
-                  {[["anchor","Anchor"],["1","Declarative"],["2","Procedural"]].map(([t,label])=>(
-                    <button key={t} onClick={()=>setNewMM(p=>({...p,type:t}))}
-                      className={`flex-1 py-2 rounded text-xs font-bold ${newMM.type===t?"bg-white text-gray-950":"bg-gray-800 text-gray-400"}`}>
-                      {label}
+                {newMM.type==="integrated"&&<IntegratedGoal draft choices={goalChoices} value={newMM.goalId} onChange={goalId=>setNewMM(p=>({...p,goalId}))}/>}
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  {MM_TYPES.map(t=>(
+                    <button key={t} data-new-mm-type={t} aria-pressed={newMM.type===t} onClick={()=>chooseType(t)}
+                      className={`min-h-[2.75rem] rounded text-xs font-bold ${newMM.type===t?"bg-white text-gray-950":"bg-gray-800 text-gray-400"}`}>
+                      {mmTypeLabel(t)}
                     </button>
                   ))}
                 </div>
@@ -4736,21 +4952,27 @@
                     placeholder="Explanation (optional)" rows={2}
                     className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 mb-3 text-white placeholder-gray-600 text-sm resize-none"/>
                 )}
-                {/* The list scrolls, so a parent chosen for the user can sit out of
-                    view; the readout names it either way. */}
+                {newMM.type==="integrated"?(
+                  <div className="mb-4 text-xs text-gray-400">Parent MM: <strong data-new-mm-parents style={{color:"var(--color-primary-text)"}}>Integrated</strong>
+                    <p className="mt-1">You can move it within this branch after adding it.</p>
+                  </div>
+                ):(
+                <>
                 <div className="mb-1 text-xs text-gray-400">Parent MM: <span data-new-mm-parents className="text-gray-200">{newMM.parentIds.length?newMM.parentIds.map(pid=>mmMap[pid]?.name).filter(Boolean).join(", "):"none (root)"}</span></div>
                 <input value={parentSearch} onChange={e=>setParentSearch(e.target.value)} placeholder="Search parents..."
                   className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 mb-1 text-white placeholder-gray-600 text-xs outline-none focus:border-gray-500"/>
                 <div className="max-h-32 overflow-y-auto space-y-0.5 mb-3">
                   <button data-new-mm-parent="root" aria-pressed={newMM.parentIds.length===0} onClick={()=>setNewMM(p=>({...p,parentIds:[]}))} className={`w-full text-left text-xs px-3 py-1.5 rounded ${newMM.parentIds.length===0?"bg-gray-600 text-white":"bg-gray-800 text-gray-400 hover:bg-gray-700"}`}>No parent (root)</button>
-                  {mms.filter(m=>m.name.toLowerCase().includes(parentSearch.toLowerCase())).map(m=>(
+                  {parentOptions.filter(m=>m.name.toLowerCase().includes(parentSearch.toLowerCase())).map(m=>(
                     <button key={m.id} data-new-mm-parent={m.id} aria-pressed={newMM.parentIds.includes(m.id)} onClick={()=>setNewMM(p=>({...p,parentIds:p.parentIds.includes(m.id)?p.parentIds.filter(x=>x!==m.id):[...p.parentIds,m.id]}))}
                       className={`w-full text-left text-xs px-3 py-1.5 rounded flex items-center gap-2 ${newMM.parentIds.includes(m.id)?"bg-indigo-800 text-white":"bg-gray-800 text-gray-300 hover:bg-gray-700"}`}>
                       <div className="w-2 h-2 rounded-full shrink-0" style={{backgroundColor:m.type==="anchor"?"#6b7280":m.type==="1"?"#ef4444":mmColor(m.id)}}/>
-                      <span className="truncate">{m.name}</span>
+                      <span className="truncate">{m.name}{isIntegratedRoot(m)?" · Root":""}</span>
                     </button>
                   ))}
                 </div>
+                </>
+                )}
                 <div className="flex gap-2">
                   <button onClick={addMM} className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded font-bold text-xs">ADD</button>
                   <button onClick={()=>{setAddMMModal(false);setParentSearch("");}} className="flex-1 bg-gray-800 text-gray-300 py-2 rounded text-xs">CANCEL</button>
@@ -4774,6 +4996,6 @@
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=9"></script>
   <script src="scripts/note-to-self.js?v=6"></script>
-  <script src="scripts/search.js?v=6"></script>
+  <script src="scripts/search.js?v=7"></script>
 </body>
 </html>

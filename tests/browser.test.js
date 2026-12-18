@@ -4949,6 +4949,8 @@ test('browser suites', skipUnlessChrome, async t => {
     // whose records are nested one level deeper than anything else on it.
     const page = await open('index.html', {
       db: seedDb({
+        mms: [F.mm(10,'First'),F.mm(11,'Second'),F.mm(50,'Integrated',{type:'anchor',integratedRoot:true,explanation:'Across topics'}),
+          F.mm(51,'Blend',{type:'integrated',parentIds:[50],integratedGoalId:'leaf'})],
         // The four quest keys ride the same unknown-key path, and their mind-map
         // ids are NUMBERS — the type real data uses — so this also proves the
         // round trip does not stringify them on the way through.
@@ -4964,7 +4966,7 @@ test('browser suites', skipUnlessChrome, async t => {
             children: [F.task('g-1a', {
               scheduledDate: '2026-03-10', scheduledTime: '08:30', duration: 45,
               quest: true, star: true
-            })]
+            }),F.task('leaf',{isSubGoal:true})]
           })
         ],
         calendarNotes: [
@@ -5039,6 +5041,8 @@ test('browser suites', skipUnlessChrome, async t => {
     const [original, imported] = slots;
     assert.equal(imported.name, 'Synthetic Workspace (import)');
     assert.notEqual(imported.id, original.id, 'the import gets a fresh slot id');
+    assert.deepEqual(imported.mms,original.mms,'Integrated root, parent ids, description and subgoal link round-trip');
+    assert.equal(imported.mms[3].integratedGoalId,imported.goals[0].children[1].id);
 
     const note = imported.calendarNotes.find(n => n.id === 'cn-doc');
     assert.ok(note, 'the doc-authored note round-tripped');
@@ -19075,7 +19079,7 @@ test('browser suites', skipUnlessChrome, async t => {
   };
   const DIR_ROWS = function () {
     return Array.prototype.map.call(document.querySelectorAll('[data-mmdir-row]'),
-      function (r) { return r.getAttribute('data-mmdir-row'); });
+      function (r) { return r.hasAttribute('data-integrated-root')?'root':r.getAttribute('data-mmdir-row'); });
   };
   const DIR_TICKED = function () {
     return Array.prototype.map.call(document.querySelectorAll('[data-mmdir-ticked="true"]'),
@@ -19157,7 +19161,7 @@ test('browser suites', skipUnlessChrome, async t => {
     return Array.from(document.querySelectorAll('[data-mmdir-row]')).filter(function (e) {
       var p = JSON.parse(e.getAttribute('data-mmdir-path'));
       return parent === null ? p.length === 1 : p[p.length - 2] === 'n' + parent;
-    }).map(function (e) { return e.getAttribute('data-mmdir-row'); });
+    }).map(function (e) { return e.hasAttribute('data-integrated-root')?'root':e.getAttribute('data-mmdir-row'); });
   };
   const DIR_ROW_STATE = function (id, nth) {
     return document.querySelectorAll('[data-mmdir-row="' + id + '"]')[nth || 0].getAttribute('data-mmdir-state');
@@ -19179,12 +19183,199 @@ test('browser suites', skipUnlessChrome, async t => {
     return page;
   };
 
+  const integratedMaps = () => [
+    F.mm(41,'Integrated',{type:'anchor',integratedRoot:true,explanation:'Across topics'}),
+    F.mm(42,'Music',{type:'anchor',parentIds:[41]}),
+    F.mm(43,'Harmony',{type:'integrated',parentIds:[41],ksStage:'4',integratedGoalId:'leaf',future:'kept'}),
+    F.mm(44,'Outside',{type:'anchor'}),
+    F.mm(45,'Separate',{parentIds:[44]})
+  ];
+  const integratedGoals = () => [F.task('top',{title:'Music',children:[
+    F.task('mid',{isSubGoal:true,children:[F.task('leaf',{isSubGoal:true,title:'Play by ear',children:[F.task('task')]})]}),
+    {id:'copy',isSubGoal:true,isLink:true,linkedTaskId:'leaf'}
+  ]}),F.task('other')];
+  const pickIntegrated = (page,index) => page.evaluate(i=>{
+    const sel=document.querySelector('[data-integrated-goal]');
+    sel.selectedIndex=i;
+    sel.dispatchEvent(new Event('change',{bubbles:true}));
+  },index);
+
+  await t.test('INTEGRATED: +MM from another map binds directly to one protected heading and links only a leaf subgoal', async tc => {
+    const goals=integratedGoals();
+    const page=await openMMPanel(tc,10,seedDb({goals, futureField:'untouched'}));
+    const before=await page.evaluate(READ_SLOT);
+    assert.equal(before.mms.length,2,'opening the workspace does not insert a record');
+    await openNewMMForm(page,'+MM');
+    assert.equal(await page.evaluate(NEW_MM_PRESS,'Integrated'),true);
+    assert.equal(await page.evaluate(PARENTS_READOUT),'Integrated');
+    assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelector('[data-integrated-goal]').options,o=>o.text)),
+      ['Choose a leaf subgoal…','Music › Play by ear']);
+    await pickIntegrated(page,1);
+    const made=await addNewMM(page,'Intervals');
+    const after=await page.evaluate(READ_SLOT),roots=after.mms.filter(m=>m.integratedRoot);
+    assert.equal(roots.length,1);
+    assert.deepEqual(roots[0].parentIds,[]);
+    assert.equal(made.type,'integrated');
+    assert.deepEqual(made.parentIds,[roots[0].id]);
+    assert.equal(made.integratedGoalId,'leaf');
+    assert.equal(made.ksStage,'1');
+    assert.deepEqual(after.mms.slice(0,2),before.mms);
+    assert.deepEqual(after.goals,goals);
+    assert.equal(after.futureField,'untouched');
+    await page.evaluate(CLICK_SEL,'[data-mm-mode="ks03"]');
+    await openNewMMForm(page,'+MM again');
+    await page.evaluate(NEW_MM_PRESS,'Integrated');
+    const second=await addNewMM(page,'Second integrated');
+    assert.deepEqual(second.parentIds,made.parentIds);
+    assert.equal((await page.evaluate(READ_SLOT)).mms.filter(m=>m.integratedRoot).length,1);
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: SRCH and Multiverse share a large parentless heading with a description only', async tc => {
+    const page=await openHere(tc,'sir-ks02.html',{db:seedDb({mms:[F.mm(10,'Integrated')]}),hash:'#srch',viewport:PHONE});
+    await page.waitFor(HAS_SEL,{args:['[data-srch-mm="10"]']});
+    const sel='[data-srch-mm][data-integrated-root]';
+    assert.equal(await page.evaluate(s=>document.querySelectorAll(s).length,sel),1);
+    assert.equal(await page.evaluate(s=>getComputedStyle(document.querySelector(s)).fontWeight,sel),'700');
+    await page.evaluate(CLICK_SEL,sel);
+    await page.waitFor(HAS_SEL,{args:['[data-integrated-detail]']});
+    assert.equal(await page.evaluate(HAS_SEL,'[data-mm-mode],[data-mm-type-to],[data-mm-open-lin],[data-edit-connections]'),false);
+    await page.evaluate(SET_SEL,SET_REACT_INPUT,'[data-integrated-detail] textarea','Across disciplines');
+    const raw=await page.evaluate(DIR_RAW);
+    await page.evaluate(()=>Array.from(document.querySelectorAll('[data-integrated-detail] button')).find(b=>b.textContent==='SAVE').click());
+    await dirLanded(page,raw,'description write');
+    const root=(await page.evaluate(READ_SLOT)).mms.find(m=>m.integratedRoot);
+    assert.equal(root.explanation,'Across disciplines');
+    await page.reload();await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:['[data-srch-view]']});
+    await page.evaluate(()=>Array.from(document.querySelectorAll('#root button')).find(b=>b.textContent==='KS03').click());
+    await page.waitFor(HAS_SEL,{args:['[data-mmid="10"]'],message:'Multiverse after pressing KS03'});
+    const circle='[data-mmid][data-integrated-root] circle';
+    const box=await page.evaluate(DIR_BOX,circle);
+    assert.ok(box&&box.right-box.left>=100&&box.left>0&&box.right<390,'large and on screen');
+    const saved=await page.evaluate(DIR_RAW);
+    await dirPress(page,'touch',box);await dirRelease(page,'touch',box);
+    await page.waitFor(HAS_SEL,{args:['[data-integrated-detail]']});
+    assert.equal(await page.evaluate(()=>document.querySelector('[data-integrated-detail] textarea').value),'Across disciplines');
+    await page.evaluate(SET_SEL,SET_REACT_INPUT,'[data-integrated-detail] textarea','');
+    page.rejectDialogs=true;
+    await page.evaluate(()=>Array.from(document.querySelectorAll('[data-integrated-detail] button')).find(b=>b.textContent==='SAVE').click());
+    assert.match(page.dialogs.at(-1),/Clear the Integrated description/);
+    assert.equal(await page.evaluate(DIR_RAW),saved);
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: Multiverse right-click duplicates a nested map directly under the root with its link', async tc => {
+    const mms=integratedMaps();
+    mms.find(m=>m.id===43).parentIds=[42];
+    const pos={41:{x:100,y:125},42:{x:230,y:125},43:{x:360,y:125},44:{x:500,y:260},45:{x:650,y:260}};
+    const page=await openHere(tc,'sir-ks02.html',{db:seedDb({mms,goals:integratedGoals(),pos}),hash:'#ks03'});
+    const sel='[data-mmid="43"]';
+    await page.waitFor(HAS_SEL,{args:[sel]});
+    const {x,y}=await page.evaluate(DIR_BOX,sel);
+    const raw=await page.evaluate(DIR_RAW);
+    // A dispatched contextmenu alone misses the mouseup that used to open
+    // the detail and dismiss the menu before Duplicate could be pressed.
+    for(const type of ['mousePressed','mouseReleased']){
+      await page.session.send('Input.dispatchMouseEvent',{type,x,y,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
+    }
+    assert.equal(await page.evaluate(HAS_SEL,sel),true,'right-click must leave the map on the canvas');
+    assert.equal(await page.evaluate(()=>{
+      const b=Array.from(document.querySelectorAll('#root button')).find(b=>b.textContent==='Duplicate');
+      if(!b)return false;
+      b.click();return true;
+    }),true,'the Duplicate command is available');
+    await dirLanded(page,raw,'duplicate from the canvas');
+    const maps=(await page.evaluate(READ_SLOT)).mms;
+    const copy=maps.find(m=>m.name==='Harmony (copy)');
+    assert.deepEqual(copy.parentIds,[41]);
+    assert.equal(copy.integratedGoalId,'leaf');
+    assert.equal(copy.future,'kept');
+    assert.deepEqual(maps.find(m=>m.id===43).parentIds,[42]);
+    await dirPress(page,'mouse',{x,y});await dirRelease(page,'mouse',{x,y});
+    await page.waitFor(HAS_SEL,{args:['[data-mm-detail="43"]'],message:'left-click still opens the original'});
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: SIR, leaf link, Cancel, unlink and relink survive a reload and open the correct Project', async tc => {
+    const page=await openLinFor(tc,43,seedDb({mms:integratedMaps(),goals:integratedGoals()}));
+    await pickLin(page,'stageAdvance:sir');
+    const before=await page.evaluate(DIR_RAW);
+    await page.evaluate(CLICK_SEL,'[data-lin-save]');
+    await dirLanded(page,before,'SIR save');
+    assert.equal((await page.evaluate(READ_SLOT)).sessions.filter(s=>s.mmId===43).length,5);
+    const raw=await page.evaluate(DIR_RAW);
+    await page.evaluate(CLICK_SEL,'[data-integrated-change]');
+    page.rejectDialogs=true;await pickIntegrated(page,0);
+    assert.match(page.dialogs.at(-1),/Unlink this subgoal/);
+    assert.equal(await page.evaluate(DIR_RAW),raw);
+    page.rejectDialogs=false;
+    await page.evaluate(CLICK_SEL,'[data-integrated-change]');
+    await pickIntegrated(page,0);await dirLanded(page,raw,'unlink');
+    const unlinked=(await page.evaluate(READ_SLOT)).mms.find(m=>m.id===43);
+    assert.equal('integratedGoalId' in unlinked,false);
+    assert.equal(unlinked.future,'kept');
+    const cleared=await page.evaluate(DIR_RAW);
+    await pickIntegrated(page,1);await dirLanded(page,cleared,'link');
+    await page.reload();await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:['[data-mm-detail="43"]']});
+    assert.equal(await page.evaluate(()=>document.querySelector('[data-integrated-open]').getAttribute('href')),'documentations.html?goal=leaf');
+    await page.evaluate(()=>{setTimeout(()=>document.querySelector('[data-integrated-open]').click(),0);});
+    await page.waitFor(()=>location.pathname.endsWith('documentations.html'));
+    await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:['[data-proj-goal]'],timeout:30000});
+    assert.equal(await page.evaluate(()=>document.querySelector('[data-proj-goal]').dataset.projGoal),'leaf');
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: Connections, detach and a type switch protect the last path and descendants', async tc => {
+    const page=await openMMPanel(tc,43,seedDb({mms:integratedMaps()}));
+    const raw=await page.evaluate(DIR_RAW);
+    await page.evaluate(CLICK_SEL,'[aria-label="Detach parent Integrated"]');
+    assert.equal(await page.evaluate(()=>document.querySelector('[data-mm-detail]').innerText.includes('Keep at least one path')),true);
+    await page.evaluate(CLICK_SEL,'[data-edit-connections]');
+    assert.equal(await page.evaluate(HAS_SEL,'[data-connect-child="41"]'),false);
+    await page.evaluate(CLICK_SEL,'[data-connect-parent="41"]');
+    assert.equal(await page.evaluate(HAS_SEL,'[data-save-connections]:disabled'),true);
+    await page.evaluate(CLICK_SEL,'[data-connect-parent="42"]');
+    await page.evaluate(CLICK_SEL,'[data-connect-child="44"]');
+    assert.equal(await page.evaluate(HAS_SEL,'[data-save-connections]:disabled'),true);
+    assert.equal(await page.evaluate(DIR_RAW),raw);
+    await page.evaluate(CLICK_SEL,'[data-connect-child="44"]');
+    await page.evaluate(CLICK_SEL,'[data-save-connections]');
+    await dirLanded(page,raw,'new path via Music');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms[2].parentIds,[42]);
+    const nested=await page.evaluate(DIR_RAW);
+    await page.evaluate(CLICK_SEL,'[data-mm-type-to="2"]');
+    assert.equal(await page.evaluate(HAS_SEL,'[data-mm-type-confirm]:disabled'),true);
+    assert.equal(await page.evaluate(DIR_RAW),nested);
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  for(const kind of ['mouse','touch'])await t.test('INTEGRATED: DIRECTORY '+kind+' keeps the branch bound through moves and refusals',async tc=>{
+    const page=await openRowDirectory(tc,kind,{mms:integratedMaps()});
+    const raw=await page.evaluate(DIR_RAW);
+    await dirDrag(page,kind,await rowPoint(page,43),await rowPoint(page,42));
+    await dirLanded(page,raw,'nest inside the Integrated branch');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms[2].parentIds,[42]);
+    const nested=await page.evaluate(DIR_RAW);
+    for(const [from,to] of [[42,44],[44,41]]){
+      const hit=await dirDrag(page,kind,await rowPoint(page,from),await rowPoint(page,to),
+        {before:()=>page.evaluate(DIR_HIT,'[data-mmdir-row="'+to+'"]')});
+      assert.equal(hit,'refused');
+      await sleep(150);
+      assert.match(await page.evaluate(DIR_TOAST),/Integrated/);
+      assert.equal(await page.evaluate(DIR_RAW),nested);
+    }
+    assert.deepEqual(realErrors(page),[]);
+  });
+
   for (const kind of ['mouse', 'touch']) {
     for (const spec of [
       { name: 'reorders siblings', id: 6, target: 8, edge: 'bottom', depth: 3, parent: 4, order: ['7', '10', '8', '6'], parents: [4] },
       { name: 'renests at a middle position', id: 3, target: 7, edge: 'top', depth: 3, parent: 4, order: ['6', '3', '7', '10', '8'], parents: [4] },
       { name: 'lands as first child below an unfolded parent', id: 9, target: 4, edge: 'bottom', depth: 0, lineDepth: 3, parent: 4, order: ['9', '6', '7', '10', '8'], parents: [4] },
-      { name: 'moves to top level by line', id: 6, target: 9, edge: 'bottom', depth: 0, parent: null, order: ['1', '9', '6', '21'], parents: [] },
+      { name: 'moves to top level by line', id: 6, target: 9, edge: 'bottom', depth: 0, parent: null, order: ['1', '9', '6', '21', 'root'], parents: [] },
       { name: 'nests into a childless row by its middle', id: 6, target: 9, edge: 'middle', parent: 9, order: ['6'], parents: [9] }
     ]) await t.test('DIRECTORY ROW ' + kind + ': ' + spec.name, async tc => {
       const page = await openRowDirectory(tc, kind);
@@ -19385,7 +19576,7 @@ test('browser suites', skipUnlessChrome, async t => {
   await t.test('DIRECTORY: SRCH has LIST and DIRECTORY; the tree holds every mind map — a two-parent one under both, a rootless loop from one member — folds and filters', async () => {
     const page = await openDirectory();
     assert.deepEqual(await page.evaluate(DIR_ROWS),
-      ['1', '2', '4', '6', '7', '10', '8', '5', '10', '3', '9', '21', '20', '21'],
+      ['1', '2', '4', '6', '7', '10', '8', '5', '10', '3', '9', '21', '20', '21', 'root'],
       'every mind map in stored order, Shared one under BOTH parents, and the loop entered once at its first stored member');
     assert.equal(await page.evaluate(function () {
       return document.querySelectorAll('[data-mmdir-row="21"]')[1].textContent.indexOf('↻') >= 0;
@@ -19393,7 +19584,7 @@ test('browser suites', skipUnlessChrome, async t => {
 
     await page.evaluate(CLICK_SEL, '[data-mmdir-caret="2"]');
     await page.waitFor(function () { return !document.querySelector('[data-mmdir-row="4"]'); }, { message: 'Kru Pom folding' });
-    assert.deepEqual(await page.evaluate(DIR_ROWS), ['1', '2', '3', '9', '21', '20', '21'], 'folding Kru Pom hides its branch');
+    assert.deepEqual(await page.evaluate(DIR_ROWS), ['1', '2', '3', '9', '21', '20', '21', 'root'], 'folding Kru Pom hides its branch');
     await page.evaluate(CLICK_SEL, '[data-mmdir-caret="2"]');
     await page.waitFor(HAS_SEL, { args: ['[data-mmdir-row="4"]'], message: 'Kru Pom unfolding' });
 
