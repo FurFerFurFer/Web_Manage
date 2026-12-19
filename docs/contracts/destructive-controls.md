@@ -51,6 +51,12 @@ file, under the same Undo; and a PDF page's **bookmark** — the ribbon on its t
 holds nothing but its page number and the same tap restores it exactly. Do not "make it
 uniform" without re-deciding those on purpose.
 
+In the FILES Canvas editor, `pageEdit('delete')` asks after the last-sheet guard.
+The selection's `remove` asks once for both Cut and Delete, after checking that the
+selection exists and is unlocked. Cancel leaves stored bytes untouched. Whole and
+Partial erasure share the existing eraser exception, with Undo and Redo in the toolbar.
+The existing ribbon exception also applies to a notebook page's bookmark.
+
 FILES's own prompts for records all live in ONE handler, `remove(ids)` in `files-view.js`,
 reached from a note's, a file's and a folder's `🗑` and from Select mode's `🗑 Delete N`.
 Every path through it deletes, so the prompt is in the handler, after the "nothing to

@@ -104,7 +104,7 @@ const OFFLINE_FILES = ['calendar-core.test.js', 'schema.test.js', 'notes-core.te
 const UNSWEPT_FILES = ['true-storage-core.test.js', 'source-dump-core.test.js', 'graph-layout.test.js',
   'doc-table-core.test.js', 'schedule-paste-core.test.js', 'quest-core.test.js', 'milestone-core.test.js',
   'goal-core.test.js', 'project-core.test.js', 'viewport.test.js', 'journey-core.test.js', 'strat-core.test.js',
-  'mm-tree-core.test.js', 'kolb-core.test.js', 'files-core.test.js', 'file-store.test.js', 'cdp-cleanup.test.js',
+  'mm-tree-core.test.js', 'kolb-core.test.js', 'files-core.test.js', 'canvas-core.test.js', 'file-store.test.js', 'cdp-cleanup.test.js',
   'search-core.test.js', 'review-core.test.js'];
 
 for (const tz of zones)

@@ -50,6 +50,7 @@
   var useState = React.useState, useEffect = React.useEffect, useRef = React.useRef;
   var useMemo = React.useMemo, useLayoutEffect = React.useLayoutEffect;
   var TF = global.TrackFiles, FS = global.TrackFileStore;
+  var Notebook=global.TrackCanvasStore, Canvas=global.TrackCanvasView;
 
   var HOLD_MS = 400, SLOP_TOUCH = 10, SLOP_MOUSE = 6, UNFOLD_MS = 700, EDGE = 40, SPRING_X = 28, SPRING_MS = 700;
   var WRITE_REFUSED = 'Not saved — this browser refused the write. Everything saved before is intact.';
@@ -235,7 +236,7 @@
 
   // ── small helpers ────────────────────────────────────────────────────────
 
-  var ICON = { folder: '📁', md: '📝', pdf: '📕', png: '🖼️', jpeg: '🖼️', image: '🖼️', text: '📄', other: '📦' };
+  var ICON = { canvas:'📓', folder: '📁', md: '📝', pdf: '📕', png: '🖼️', jpeg: '🖼️', image: '🖼️', text: '📄', other: '📦' };
   function iconOf(rec) { return ICON[TF.typeOfRecord(rec)] || ICON.other; }
   function q(name) { return '“' + name + '”'; }
   function pct(f) { return Math.round((f || 0) * 100) + '%'; }
@@ -248,6 +249,13 @@
   function statusLine(rec, st, ov, kids) {
     var kind = TF.kindOf(rec);
     if (kind === 'folder') return kids + (kids === 1 ? ' item' : ' items');
+    if (TF.typeOfRecord(rec)==='canvas') {
+      var n=TF.notebookOf(rec);
+      if (!n) return rec.trackPDF ? 'Canvas · PDF' : 'Canvas · unavailable';
+      var status=FS.statusOf(n.id);
+      return 'Canvas · '+n.pages+(n.pages===1?' page':' pages')+' · '+
+        (n.driveId?'Drive':status.state==='uploading'?'uploading':status.state==='paused'?'upload paused':status.local?'local':'not uploaded');
+    }
     if (kind === 'note') return 'Note · ' + TF.formatSize(TF.textBytes(rec.text));
     var size = TF.formatSize(rec.size);
     if (st.state === 'uploading') return 'Uploading ' + pct(st.progress);
@@ -309,10 +317,15 @@
     useEffect(function () { injectStyles(); }, []);
     useEffect(function () { return global.TrackViewport ? global.TrackViewport.subscribe(setPhone) : undefined; }, []);
     useEffect(function () { return FS.on(function () { setTick(function (t) { return t + 1; }); }); }, []);
+    useEffect(function () {
+      if (!recs.some(TF.notebookOf)) return;
+      var timer=setTimeout(function(){ FS.localUsage().then(setUsage); },800);
+      return function(){clearTimeout(timer);};
+    },[recs]);
     // On open: what this device holds, Google's sign-in fetched ahead of the
     // tap, and any upload a closed tab left halfway.
     useEffect(function () {
-      FS.refreshLocal().then(function () { return FS.ensureQueued(slotId, TF.records(liveRef.current.files)); })
+      FS.refreshLocal().then(function () { return FS.ensureQueued(slotId, Notebook.uploads(TF.records(liveRef.current.files))); })
         .then(function () { FS.startQueue(); }, function () {});
       FS.preloadGis().then(null, function () {});
       FS.localUsage().then(setUsage);
@@ -397,6 +410,11 @@
     function nameOf(id) { var r = byId.get(id); return r ? r.name : '?'; }
 
     // ── create ──
+    async function newCanvas() {
+      setPlusOpen(false);
+      try { openRec(await Notebook.create(files,folderId,write,slotId)); }
+      catch(e){ say(e.message || 'Could not save the new Canvas.'); }
+    }
     function newNote() {
       setPlusOpen(false);
       var id = newId();
@@ -420,9 +438,20 @@
       var picked = Array.prototype.slice.call(list || []);
       if (!picked.length) return Promise.resolve();
       var made = [], kept = [], failed = [];
+      var versions=[];
       return picked.reduce(function (p, file) {
-        return p.then(function () {
-          var id = newId(), now = Date.now();
+        return p.then(async function () {
+          var id = newId(), now = Date.now(), notebook;
+          try {
+            notebook=await Notebook.inspect(file);
+            if (notebook && TF.extOf(file.name)==='.trackcanvas') {
+              var rev=await Notebook.keep(notebook,false);
+              versions.push(rev);
+              made.push(TF.newCanvas({id:id, name:TF.uniqueName(files.concat(made),parentId,file.name),
+                now:now, parentId:parentId, notebook:rev}));
+              return;
+            }
+          } catch(e) { failed.push(file.name+' (invalid Canvas or unreadable picture)'); return; }
           if (TF.isNoteUpload(file.name, file.type, file.size)) {
             // a file that cannot be read is reported with the others, never
             // left to reject the whole batch
@@ -431,14 +460,17 @@
             }, function (e) { failed.push(file.name + (e && e.message ? ' (' + e.message + ')' : '')); });
           }
           return FS.keepLocal(id, file).then(function () {
-            made.push(TF.newFile({ id: id, name: file.name, mime: file.type, size: file.size, parentId: parentId, now: now }));
+            var added=TF.newFile({ id: id, name: file.name, mime: file.type, size: file.size, parentId: parentId, now: now });
+            if(notebook) added.trackPDF=true;
+            made.push(added);
             kept.push({ id: id, name: TF.cleanName(file.name) || 'Untitled', mime: file.type, size: file.size });
           }, function (e) { failed.push(file.name + (e && e.message ? ' (' + e.message + ')' : '')); });
         });
       }, Promise.resolve()).then(function () {
         if (!made.length) { if (failed.length) say('Could not keep ' + failed.join(', ') + ' on this device.'); return; }
         var r = write(function (l) { return TF.withAdded(l, made); });
-        if (!Array.isArray(r)) { kept.forEach(function (k) { FS.dropLocal(k.id); }); return; }
+        if (!Array.isArray(r)) { kept.concat(versions).forEach(function (k) { FS.dropLocal(k.id); }); return; }
+        made.forEach(function(r){Notebook.schedule(slotId,r);});
         return Promise.all(kept.map(function (k) { return FS.queueUpload(slotId, k.id, k.name, k.mime, k.size); })).then(function () {
           FS.startQueue();
           FS.localUsage().then(setUsage);
@@ -474,6 +506,7 @@
       if (r === false) return;
       setDialog(null);
       if (Array.isArray(r) && TF.kindOf(cur) === 'file') FS.renamed(cur, full);
+      if (Array.isArray(r) && TF.notebookOf(cur)) FS.renamed(TF.notebookOf(cur), TF.splitName(full).base+'.trackcanvas');
     }
 
     // Every path through here deletes, so the prompt is HERE, after the
@@ -498,6 +531,8 @@
       if (fileN.some(function (r) { return !r.driveId; })) lines.push('A file not yet uploaded to Drive cannot be restored.');
       // highlights and pins live on the record, so they go with it (Drive's
       // trash holds the file, never them)
+      if(gone.some(function(r){return TF.notebookOf(r)||TF.typeOfRecord(r)==='canvas';}))
+        lines.push('This also removes the Canvas pages, drawings, text and inserted pictures. Export a copy first to keep them.');
       var hlN = 0, penN = 0, pinN = 0, bmN = 0;
       var marked = fileN.concat(noteN.filter(function (r) { return TF.highlightsOf(r).length; }));
       marked.forEach(function (r) {
@@ -518,6 +553,7 @@
       var r = write(function (l) { return TF.withRemoved(l, ids); });
       if (!Array.isArray(r)) return;
       fileN.forEach(function (rec) { FS.forget(rec); });
+      gone.forEach(function(r){Notebook.retire(TF.notebookOf(r),true);});
       setSelected([]);
       if (open && ids.indexOf(open.id) >= 0) setOpenId(TF.folderOf(files, open.id));
       FS.localUsage().then(setUsage);
@@ -655,12 +691,12 @@
     if (open && !TF.isFolder(open)) {
       page = TF.kindOf(open) === 'note'
         ? h(NoteView, {
-          key: open.id, rec: open, fresh: freshNote === open.id, onText: saveText, say: say, write: write, uses: uses, onUse: props.onOpenUse, linkTargets: props.linkTargets, onLink: linkUse,
+          key: open.id, rec: open, slotId:slotId, files:files, fresh: freshNote === open.id, onText: saveText, say: say, write: write, uses: uses, onUse: props.onOpenUse, linkTargets: props.linkTargets, onLink: linkUse,
           onBack: goUp, onRename: function () { startRename(open.id); }, onDelete: function () { remove([open.id]); },
           trail: trail, nameOf: nameOf, onCrumb: openRec, phone: phone, onDrawer: function () { setDrawer(true); }
         })
-        : h(FileView, {
-          key: open.id, rec: open, ov: ov, say: say, write: write, uses: uses, onUse: props.onOpenUse, linkTargets: props.linkTargets, onLink: linkUse,
+        : h(TF.typeOfRecord(open)==='canvas'?CanvasView:FileView, {
+          key: open.id, rec: open, slotId:slotId, files:files, ov: ov, say: say, write: write, uses: uses, onUse: props.onOpenUse, linkTargets: props.linkTargets, onLink: linkUse,
           onBack: goUp, onRename: function () { startRename(open.id); }, onDelete: function () { remove([open.id]); },
           trail: trail, nameOf: nameOf, onCrumb: openRec, phone: phone, onDrawer: function () { setDrawer(true); }
         });
@@ -672,7 +708,7 @@
         onDrawer: function () { setDrawer(true); },
         onCrumb: openRec, onBack: goUp,
         onPlus: function () { setPlusOpen(!plusOpen); },
-        onNewNote: newNote, onNewFolder: newFolder, onUpload: pickFiles,
+        onNewNote: newNote, onNewCanvas:newCanvas, onNewFolder: newFolder, onUpload: pickFiles,
         onSelectMode: function (on) { setSelectMode(on); if (!on) setSelected([]); },
         onAll: function () { setSelected(kidsIds.slice()); }, onNone: function () { setSelected([]); },
         onRename: function () { if (selected.length === 1) startRename(selected[0]); else if (folder) startRename(folder.id); },
@@ -926,7 +962,7 @@
       FS.connect().then(function () { p.say('Connected to Google Drive.'); }, function (e) { p.say((e && e.message) || 'Google Drive did not connect.'); });
     }
     function clear() {
-      FS.clearDownloaded(p.recs).then(function (n) {
+      FS.clearDownloaded(Notebook.uploads(p.recs)).then(function (n) {
         p.say(n ? 'Removed ' + n + (n === 1 ? ' downloaded copy' : ' downloaded copies') + ' from this device. They are still in Drive.' : 'Nothing to remove: every copy here is the only one, or there are none.');
         FS.localUsage().then(p.setUsage);
       });
@@ -1003,6 +1039,8 @@
     var title = p.folder ? p.folder.name : 'All files';
     var sel = p.selected;
     var tools = [];
+    if(!p.selectMode) tools.push(h('button',{key:'canvas',type:'button','data-files-new-canvas':true,
+      className:'tc-new',onClick:p.onNewCanvas}, Canvas.icon('page'), 'New Canvas'));
     tools.push(h('div', { key: 'plus', className: 'relative' },
       h('button', { type: 'button', 'data-files-plus': true, onClick: p.onPlus, 'aria-expanded': p.plusOpen ? 'true' : 'false',
         className: 'rounded bg-indigo-700 px-3 py-1 text-sm font-bold text-white' }, '+'),
@@ -1202,7 +1240,7 @@
     var inked = TF.highlightsOf(rec).length > 0;
     // A phone reads a note as flowing text; it becomes the fixed-width paper
     // (scaled to fit) only once there is ink to keep in place, or a tool is on.
-    var paper = !p.phone || inked || !!m.mode;
+    var paper = !p.phone || inked || !!m.mode || !!m.book.dialog || !!rec.notebook;
     // Full screen is the Preview's: Edit has no tools to put in a strip.
     var full = useFullView();
     var isFull = full.on && mode === 'preview';
@@ -1221,7 +1259,7 @@
       h(UsedIn, { uses: p.uses, onUse: p.onUse, targets: p.linkTargets, onLink: p.onLink, say: p.say }),
       // the tools and the sheet share one stage, which is what full screen lays over the window
       h('div', { className: cls('flex-1 min-h-0 flex flex-col', isFull ? 'fdir-full' : ''), 'data-files-stage': true, 'data-files-full': isFull ? 'true' : undefined },
-        mode === 'preview' ? toolBar({ on: isFull, exit: full.exit }, markTools(m).concat(isFull ? [] : [fullButton(full)])) : null,
+        mode === 'preview' ? toolBar({ on: isFull, exit: full.exit }, markTools(m,{note:true}).concat(isFull ? [] : [fullButton(full)])) : null,
         mode === 'edit'
           ? h('textarea', {
             'data-files-editor': true, value: draft, autoFocus: !!p.fresh, spellCheck: true,
@@ -1277,7 +1315,8 @@
       return o;
     }, [p.rec.highlights]);
     var last = Object.keys(by).reduce(function (a, k) { return Math.max(a, Number(k)); }, 0);
-    var pages = Math.max(1, Math.ceil(bodyH / pageH), last);
+    var pages = Math.max(1, Math.ceil(bodyH / pageH), last,
+      ...m.book.data.pages.map(function(pg){return Number(pg.id.split('-')[1])||0;}));
     var scale = paneW ? Math.min(1, Math.max(0.2, (paneW - 24) / PAPER_W)) : 1;
     useLayoutEffect(function () {
       var pane = paneRef.current, at = holdRef.current;
@@ -1285,7 +1324,7 @@
       if (pane && at !== null && scale !== scaleRef.current) pane.scrollTop = at * scale;
       scaleRef.current = scale;
     }, [paneW]);
-    var H = pages * pageH, tool = { mode: m.mode, kind: m.kind, color: m.color };
+    var H = pages * pageH, tool = m;
     var layers = [];
     for (var k = 1; k <= pages; k++) {
       layers.push(h('div', { key: k, className: 'fdir-paper-page', 'data-files-note-page': k, style: { top: (k - 1) * pageH + 'px', height: pageH + 'px' } },
@@ -1317,6 +1356,12 @@
   }
 
   // ── any other file ───────────────────────────────────────────────────────
+
+  function CanvasView(p) {
+    var m=useMarks(p.rec,p), full=useFullView();
+    return h(Canvas.View,{m:m, full:full, strip:ToolStrip},
+      h(UsedIn,{uses:p.uses, onUse:p.onUse, targets:p.linkTargets,onLink:p.onLink,say:p.say}));
+  }
 
   function FileView(p) {
     var rec = p.rec;
@@ -1396,10 +1441,10 @@
   // same in both appearances, like PALETTE, and given to SVG through `style`.
   // A stroke is stored in fractions of the page's box, so it keeps its place
   // at any zoom and on either device.
-  var MARK_COLORS = { yellow: '#fde047', green: '#86efac', blue: '#93c5fd', pink: '#f9a8d4' };
+  var MARK_COLORS = global.TrackCanvasRender.pastel;
   var MARK_NAMES = { yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink' };
   // The pen's inks: data colours too, dark enough to read as writing.
-  var PEN_INK = { black: '#111827', red: '#dc2626', blue: '#2563eb', green: '#15803d' };
+  var PEN_INK = global.TrackCanvasRender.ink;
   var PEN_NAMES = { black: 'Black', red: 'Red', blue: 'Blue', green: 'Green' };
   var FIND_COLOR = '#fdba74'; // a finder hit on the page
   var MARK_W = 0.02;       // a highlighter stroke's width, in page widths
@@ -1450,8 +1495,10 @@
   //         (every pointer draws) or 'erase'
   //   kind: 'hl' (the highlighter) or 'pen' — what draws, Pencil included
   function useMarks(rec, p) {
-    var s1 = useState(null), mode = s1[0], setMode = s1[1];
-    var s2 = useState(lastKind), kind = s2[0], setKindNow = s2[1];
+    var book=Notebook.useBook(rec,p);
+    var s1 = useState(book.isCanvas?'draw':null), mode = s1[0], setMode = s1[1];
+    var pencil=useState('black');
+    var s2 = useState(book.isCanvas?'pen':lastKind), kind = s2[0], setKindNow = s2[1];
     var s3 = useState(lastColor), hlColor = s3[0], setHlColor = s3[1];
     var s4 = useState(lastPenColor), penColor = s4[0], setPenColor = s4[1];
     var recRef = useRef(rec); recRef.current = rec;
@@ -1474,15 +1521,17 @@
       }
     }
     return {
-      mode: mode, kind: kind, color: kind === 'pen' ? penColor : hlColor,
+      book:book, mode: mode, kind: kind, color: kind === 'pencil'?pencil[0]:kind === 'pen' ? penColor : hlColor,
       setMode: setMode,
       // 🖍 / ✒: the tool that is on turns drawing off; the other one takes over
       pick: function (k) {
         if (mode === 'draw' && kind === k) { setMode(null); return; }
-        lastKind = k; setKindNow(k); setMode('draw');
+        if(k!=='pencil') lastKind=k;
+        setKindNow(k); setMode('draw');
       },
       setColor: function (c) {
-        if (kind === 'pen') { lastPenColor = c; setPenColor(c); } else { lastColor = c; setHlColor(c); }
+        if(kind==='pencil') pencil[1](c);
+        else if (kind === 'pen') { lastPenColor = c; setPenColor(c); } else { lastColor = c; setHlColor(c); }
         if (mode === 'erase') setMode(null);
       },
       addStroke: function (page, pts, ratio) {
@@ -1492,7 +1541,7 @@
         var hl = { id: newId(), page: page, color: pen ? penColor : hlColor, w: pen ? PEN_W : MARK_W, pts: simple, createdAt: Date.now() };
         if (pen) hl.tool = 'pen';
         if (!TF.marksFit(cur, hl)) { p.say('This ' + what() + '\'s highlights are full (256 KB a ' + what() + '). Erase some to add more.'); return; }
-        p.write(function (l) { return TF.withHighlight(l, cur.id, hl); });
+        book.legacy(function (l) { return TF.withHighlight(l, cur.id, hl); });
       },
       // A text selection highlighted: `pages` is {page: [x, y, w, h, …]} in
       // fractions of each page, as the browser gave them. One write.
@@ -1504,20 +1553,20 @@
         });
         if (!items.length) return false;
         if (!TF.marksFit(cur, items)) { p.say('This file\'s highlights are full (256 KB a file). Erase some to add more.'); return false; }
-        var r = p.write(function (l) { return items.reduce(function (acc, it) { return TF.withHighlight(acc, cur.id, it); }, l); });
+        var r = book.legacy(function (l) { return items.reduce(function (acc, it) { return TF.withHighlight(acc, cur.id, it); }, l); });
         return Array.isArray(r);
       },
       // One gesture, one write, no prompt: Undo puts back the very records,
       // at their stored places (docs/contracts/destructive-controls.md).
       erase: function (ids) {
         var id = recRef.current.id, entries = [];
-        var r = p.write(function (l) { entries = TF.highlightEntries(recIn(l, id), ids); return TF.withoutHighlights(l, id, ids); });
+        var r = book.legacy(function (l) { entries = TF.highlightEntries(recIn(l, id), ids); return TF.withoutHighlights(l, id, ids); });
         if (!Array.isArray(r) || !entries.length) return;
         var n = entries.length;
         var pens = entries.filter(function (e) { return TF.markKind(e.item) === 'pen'; }).length;
         var one = pens === n ? 'pen stroke' : pens ? 'mark' : 'highlight';
         p.say(n === 1 ? 'Erased a ' + one + '.' : 'Erased ' + n + ' ' + one + 's.', { label: 'Undo', run: function () {
-          var back = p.write(function (l) { return TF.withHighlightsRestored(l, id, entries); });
+          var back = book.legacy(function (l) { return TF.withHighlightsRestored(l, id, entries); });
           if (Array.isArray(back)) p.say(n === 1 ? 'The ' + one + ' is back.' : 'The ' + n + ' ' + one + 's are back.');
         } });
       },
@@ -1557,29 +1606,8 @@
   }
 
   // The toolbar's drawing controls, as children for a toolbar row.
-  function markTools(m) {
-    var out = [], pen = m.kind === 'pen';
-    out.push(btn('🖍', { key: 'draw', 'data-files-mark-draw': true, 'aria-pressed': m.mode === 'draw' && !pen ? 'true' : 'false',
-      'data-armed': !pen ? 'true' : undefined, 'aria-label': 'Highlighter',
-      title: m.mode === 'draw' && !pen ? 'Highlighter on: a finger or the mouse draws. Tap again to scroll with a finger.'
-        : 'Highlighter: turn on to draw with a finger or the mouse (Apple Pencil always draws)',
-      onClick: function () { m.pick('hl'); } }, 'fdir-tool'));
-    out.push(btn('✒', { key: 'pen', 'data-files-mark-pen': true, 'aria-pressed': m.mode === 'draw' && pen ? 'true' : 'false',
-      'data-armed': pen ? 'true' : undefined, 'aria-label': 'Pen',
-      title: m.mode === 'draw' && pen ? 'Pen on: a finger or the mouse writes. Tap again to scroll with a finger.'
-        : 'Pen: turn on to write with a finger or the mouse (Apple Pencil always writes with the tool underlined)',
-      onClick: function () { m.pick('pen'); } }, 'fdir-tool'));
-    out.push(h('span', { key: 'sw', className: 'flex items-center gap-1', role: 'group', 'aria-label': pen ? 'Pen colour' : 'Highlighter colour' },
-      (pen ? TF.PEN_COLORS : TF.COLORS).map(function (c) {
-        var name = pen ? PEN_NAMES[c] : MARK_NAMES[c];
-        return h('button', { key: c, type: 'button', 'data-files-mark-color': c, 'aria-pressed': m.color === c ? 'true' : 'false',
-          'aria-label': name, title: name, onClick: function () { m.setColor(c); },
-          className: 'fdir-swatch', style: { backgroundColor: pen ? PEN_INK[c] : MARK_COLORS[c] } });
-      })));
-    out.push(btn('⌫', { key: 'erase', 'data-files-mark-erase': true, 'aria-pressed': m.mode === 'erase' ? 'true' : 'false',
-      'aria-label': 'Eraser', title: 'Eraser: touch a highlight or a pen stroke to remove it (Undo brings it back)',
-      onClick: function () { m.setMode(m.mode === 'erase' ? null : 'erase'); } }, 'fdir-tool'));
-    return out;
+  function markTools(m,source) {
+    return [h(Canvas.Toolbar,{key:'notebook',m:m,source:source})];
   }
 
   // One page's marks, and the input that makes and erases them.
@@ -1599,6 +1627,10 @@
   // p: hls, page, ratio (height / width), tool {mode, kind, color}, onStroke,
   //    onErase, surface (a ref, optional).
   function MarkLayer(p) {
+    if(Canvas.enhanced(p.tool,p.page))return h(Canvas.Layer,p);
+    return h(ClassicMarks,p);
+  }
+  function ClassicMarks(p) {
     var ref = useRef(null), liveRef = useRef(null), propsRef = useRef(p);
     propsRef.current = p;
     var s1 = useState(null), hidden = s1[0], setHidden = s1[1];
@@ -1742,19 +1774,19 @@
       var s = fit ? Math.min(1, Math.max(1, pane.w - 16) / nat.w, Math.max(1, pane.h - 16) / nat.h) : 1;
       size = { w: Math.max(1, Math.round(nat.w * s)), h: Math.max(1, Math.round(nat.h * s)) };
     }
-    var tools = [btn(fit ? '100%' : 'Fit', { key: 'zoom', 'data-files-zoom': true, onClick: function () { setFit(!fit); } })].concat(markTools(m),
+    var tools = [btn(fit ? '100%' : 'Fit', { key: 'zoom', 'data-files-zoom': true, onClick: function () { setFit(!fit); } })].concat(markTools(m,{url:p.url}),
       full.on ? [] : [fullButton(full), h('span', { key: 'tip', className: 'self-center' }, 'Double-tap to zoom; pinch works too.')]);
     return h('div', { className: cls('flex-1 min-h-0 flex flex-col', full.on ? 'fdir-full' : ''), 'data-files-full': full.on ? 'true' : undefined },
       toolBar(full, tools),
       h('div', { ref: paneRef, className: cls('fdir-img flex-1 min-h-0 overflow-auto', fit ? 'flex items-center justify-center p-2' : ''), 'data-files-scroll': true },
         h('div', { className: 'fdir-img-frame', 'data-files-image-frame': true,
           style: size ? { width: size.w + 'px', height: size.h + 'px' } : undefined,
-          onDoubleClick: function () { if (!m.mode) setFit(!fit); } },
+          onDoubleClick: function () { if (!m.mode || m.mode==='hand') setFit(!fit); } },
           h('img', { src: p.url, alt: p.name, 'data-files-image': true, draggable: false,
             onLoad: function (e) { var im = e.currentTarget; if (im.naturalWidth && im.naturalHeight) setNat({ w: im.naturalWidth, h: im.naturalHeight }); },
             style: size ? undefined : { maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto' } }),
           size ? h(MarkLayer, { hls: TF.highlightsOf(p.rec, 1), page: 1, ratio: nat.h / nat.w,
-            tool: { mode: m.mode, kind: m.kind, color: m.color }, onStroke: m.addStroke, onErase: m.erase }) : null)));
+            tool: m, onStroke: m.addStroke, onErase: m.erase }) : null)));
   }
 
   function TextView(p) {
@@ -2148,8 +2180,8 @@
     var shown = filtering ? shownOnly : TF.shownPages(p.rec, NONE, total);
     var shownKey = filtering ? shown.join(',') : 'all:' + total;
     // the pages the panel's list — and so the finder — covers
-    var scopeList = useMemo(function () { return TF.scopePages(p.rec, scope, total, filtering ? chosen : NONE); },
-      [p.rec.highlights, p.rec.pins, p.rec.bookmarks, scope.kind, total, shownKey]);
+    var scopeList = useMemo(function () { return TF.scopePages(p.rec, scope, total, filtering ? chosen : NONE, m.book.data.pages); },
+      [p.rec.highlights, p.rec.pins, p.rec.bookmarks, m.book.data, scope.kind, total, shownKey]);
     var scopeKey = scope.kind === 'all' && !filtering ? 'all:' + total : scopeList.join(',');
 
     // The view stays on what it was showing whenever the pages change size or
@@ -2265,7 +2297,7 @@
 
     if (st.phase === 'loading') return h('div', { className: 'p-6 text-xs text-gray-500', 'data-files-pdf-loading': true }, 'Opening the PDF…');
     if (st.phase === 'error') return h('div', { className: 'p-6 text-sm text-red-400', 'data-files-pdf-error': true }, st.message);
-    var tool = { mode: m.mode, kind: m.kind, color: m.color };
+    var tool = m;
     var pageEls = shown.map(function (n) {
       return h(PdfPage, { key: n, n: n, doc: docRef.current, width: w, ratio: ratios.m[n] || st.ratio, onRatio: onRatio, root: scrollRef,
         hls: hlBy[n] || NONE, pins: pins.filter(function (x) { return x.page === n; }), tool: tool, onStroke: m.addStroke, onErase: m.erase,
@@ -2306,7 +2338,7 @@
       h('span', { key: 'zl', 'data-files-zoom-level': true }, Math.round(zoom * 100) + '%'),
       btn('+', { key: 'zi', 'data-files-zoom-in': true, 'aria-label': 'Zoom in', disabled: zi >= ZOOMS.length - 1, onClick: function () { setZoom(ZOOMS[Math.min(ZOOMS.length - 1, zi + 1)]); } }),
       btn('Fit', { key: 'fit', 'data-files-zoom-fit': true, onClick: function () { setZoom(1); } })
-    ].concat(markTools(m), [
+    ].concat(markTools(m,{doc:docRef.current,page:pageNow}), [
       btn('🔖', { key: 'bm', 'data-files-bookmark-now': true, 'aria-pressed': marked ? 'true' : 'false',
         'aria-label': (marked ? 'Remove the bookmark from page ' : 'Bookmark page ') + pageNow,
         title: marked ? 'Page ' + pageNow + ' is bookmarked. Tap to remove the bookmark.' : 'Bookmark page ' + pageNow,
@@ -2495,7 +2527,7 @@
     } else {
       body = h('div', { className: 'fdir-pages-grid', 'data-files-pages-grid': true },
         shown.map(function (n) {
-          return h(PdfThumb, { key: n, n: n, doc: p.doc, ratio: p.ratio, root: listRef, current: n === p.pageNow,
+          return h(PdfThumb, { key: n, marks: m, n: n, doc: p.doc, ratio: p.ratio, root: listRef, current: n === p.pageNow,
             booked: p.booked.indexOf(n) >= 0, count: counts[n] || 0, hls: p.hlBy[n] || NONE,
             onJump: p.onJump, onBookmark: m.toggleBookmark });
         }));
@@ -2556,7 +2588,9 @@
       h('button', { type: 'button', className: 'fdir-thumb-page', 'data-files-thumb-jump': p.n, 'aria-label': 'Go to page ' + p.n,
         'aria-current': p.current ? 'page' : undefined, style: { aspectRatio: '1 / ' + ratio }, onClick: function () { p.onJump(p.n); } },
         near ? h('canvas', null) : null,
-        near && p.hls.length ? h('svg', { className: 'fdir-thumb-marks', viewBox: '0 0 1000 ' + 1000 * ratio, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+        near && p.marks.book.savedPage(p.n)
+          ? h(Canvas.Paint, {page:p.marks.book.sheet(p.marks,p.n,ratio*1000), book:p.marks.book.data, width:THUMB_PX, overlay:true})
+          : near && p.hls.length ? h('svg', { className: 'fdir-thumb-marks', viewBox: '0 0 1000 ' + 1000 * ratio, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
           markShapes(p.hls, 1000 * ratio, null, 'data-files-thumb-mark')) : null,
         p.count ? h('span', { className: 'fdir-thumb-count', 'data-files-thumb-count': p.n }, String(p.count)) : null),
       h('button', { type: 'button', className: 'fdir-ribbon', 'data-files-bookmark': p.n, 'aria-pressed': p.booked ? 'true' : 'false',

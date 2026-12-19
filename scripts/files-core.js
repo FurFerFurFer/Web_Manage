@@ -13,8 +13,9 @@
    at the top level. The ORDER of `files` is the order siblings are drawn in,
    as it is for `mms`; only `withArranged` changes it.
 
-   Three kinds, stored as `kind`:
+   Four kinds, stored as `kind`:
 
+   - 'canvas' — a paginated notebook with a notebook revision reference.
    - 'folder' — {id, kind, name, createdAt, updatedAt, parentIds?}
    - 'note'   — a `.md` note whose TEXT lives in the record (`text`), so it
                 syncs, exports and works offline with the rest of the slot.
@@ -50,7 +51,7 @@
 
   var NOTE_MAX_BYTES = 256 * 1024;
   var NAME_MAX = 120;
-  var KINDS = ['folder', 'note', 'file'];
+  var KINDS = ['folder', 'note', 'file', 'canvas'];
 
   function isList(v) { return Array.isArray(v); }
   function isMap(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
@@ -164,6 +165,7 @@
   }
 
   function typeOfRecord(rec) {
+    if (kindOf(rec) === 'canvas' || (rec && rec.trackPDF === true)) return 'canvas';
     if (kindOf(rec) === 'note') return 'md';
     if (kindOf(rec) === 'folder') return 'folder';
     return typeOf(rec && rec.name, rec && rec.mime);
@@ -260,6 +262,37 @@
       createdAt: o.now, updatedAt: o.now }, o.parentId);
   }
 
+  // Immutable notebook versions have their own blob identity. A source file's
+  // bytes and Drive id always refer to the original, even after annotation.
+  function notebookOf(rec) {
+    var n = rec && rec.notebook;
+    return isMap(n) && typeof n.id === 'string' && /^canvas-[a-z0-9-]+$/i.test(n.id) &&
+      Number.isSafeInteger(n.size) && n.size > 0 ? n : null;
+  }
+  function newCanvas(o) {
+    var name = cleanName(o.name) || 'Untitled';
+    if (extOf(name) !== '.trackcanvas') name += '.trackcanvas';
+    return placed({id:o.id, kind:'canvas', name:name, createdAt:o.now, updatedAt:o.now, notebook:o.notebook}, o.parentId);
+  }
+  function withNotebook(list,id,previous,revision,now) {
+    var r=recordOf(list,id), n=notebookOf(r);
+    if (!r || isFolder(r) || (r.notebook !== undefined && !n) ||
+        (n ? n.id : null) !== previous || !notebookOf({notebook:revision})) return list;
+    return withPatched(list,id,{notebook:revision},typeOfRecord(r)==='canvas'?now:undefined);
+  }
+  function notebookOwner(list,version) {
+    return records(list).find(function (r) { var n=notebookOf(r); return n && n.id===version; });
+  }
+  function withNotebookUpload(list,id,driveId) {
+    var r=notebookOwner(list,id);
+    if (!r || r.notebook.driveId || !driveId || typeof driveId!=='string') return list;
+    return withPatched(list,r.id,{notebook:Object.assign({},r.notebook,{driveId:driveId})});
+  }
+  function withInkSnapshot(list,id,expected,next) {
+    var r=markable(list,id);
+    if (!r || JSON.stringify(r.highlights)!==JSON.stringify(expected)) return list;
+    return withPatched(list,id,{highlights:next});
+  }
   function newFile(o) {
     var rec = { id: o.id, kind: 'file', name: cleanName(o.name) || 'Untitled',
       size: typeof o.size === 'number' && o.size >= 0 ? o.size : 0, createdAt: o.now, updatedAt: o.now };
@@ -319,7 +352,7 @@
   // changed, and the record must not look edited on the other device.
   function withDriveId(list, id, driveId) {
     var rec = byIdOf(list).get(id);
-    if (!rec || kindOf(rec) === 'folder' || kindOf(rec) === 'note' || typeof driveId !== 'string' || !driveId) return list;
+    if (!rec || kindOf(rec) !== 'file' || typeof driveId !== 'string' || !driveId) return list;
     return withPatched(list, id, { driveId: driveId });
   }
 
@@ -449,9 +482,19 @@
 
   // The pages that carry a mark of any kind, ascending, each once — the
   // panel's "Notes" list.
-  function markedPages(rec) {
+  function markedPages(rec, layers) {
     var seen = {}, out = [];
-    highlightsOf(rec).forEach(function (h) { if (!seen[h.page]) { seen[h.page] = true; out.push(h.page); } });
+    var covered = new Map();
+    (layers || []).forEach(function (p) {
+      var n = Number(p.id.slice(7));
+      if (!isPage(n) || p.id !== 'source-' + n) return;
+      covered.set(n, new Set(p.covered || []));
+      if (p.items.length) { seen[n] = true; out.push(n); }
+    });
+    highlightsOf(rec).forEach(function (h) {
+      if (covered.has(h.page) && covered.get(h.page).has(String(h.id))) return;
+      if (!seen[h.page]) { seen[h.page] = true; out.push(h.page); }
+    });
     return out.sort(function (a, b) { return a - b; });
   }
 
@@ -460,11 +503,11 @@
   // pages), 'outline' (every pin's range, or the one pin `pinId` names), and
   // anything else is every page. Optional chosen pin ids restrict each list
   // to the viewer's shown pages; zero stored pins chosen leaves it unchanged.
-  function scopePages(rec, scope, total, ids) {
+  function scopePages(rec, scope, total, ids, layers) {
     var n = isPage(total) ? total : 0, kind = isMap(scope) ? scope.kind : scope, out = [], seen = {};
     function add(pg) { if (pg >= 1 && pg <= n && !seen[pg]) { seen[pg] = true; out.push(pg); } }
     if (kind === 'bookmarks') bookmarksOf(rec).forEach(add);
-    else if (kind === 'notes') markedPages(rec).forEach(add);
+    else if (kind === 'notes') markedPages(rec, layers).forEach(add);
     else if (kind === 'outline') {
       pinsOf(rec).forEach(function (pin) {
         if (isMap(scope) && scope.pinId !== undefined && scope.pinId !== null && pin.id !== scope.pinId) return;
@@ -910,6 +953,8 @@
     linkables: linkables,
     newFolder: newFolder,
     newNote: newNote,
+    newCanvas: newCanvas, notebookOf: notebookOf, notebookOwner: notebookOwner,
+    withNotebook: withNotebook, withNotebookUpload: withNotebookUpload, withInkSnapshot: withInkSnapshot,
     newFile: newFile,
     withAdded: withAdded,
     withRenamed: withRenamed,

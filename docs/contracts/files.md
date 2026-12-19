@@ -2,7 +2,7 @@
 
 **Mandatory rules, with the same authority as `AGENTS.md`.** Read this file before changing
 the `files` slot field, `scripts/files-core.js`, `scripts/file-store.js`,
-`scripts/files-view.js`, `true-storage.html`'s `_mutateFiles` / FILES loader, the
+`scripts/files-view.js`, the `scripts/canvas-*.js` modules, `true-storage.html`'s `_mutateFiles` / FILES loader, the
 `track_files_v1` IndexedDB database, or anything that talks to Google Drive.
 
 Added 2026-11-13 with the FILES tab on the Storages page; highlights and page pins the same day.
@@ -17,7 +17,9 @@ Pins turned on in the Outline, the kept page, and full screen: 2026-11-18.
 | --- | --- | --- |
 | Folders, notes, one record per file (name, order, size, MIME, Drive id) | slot field `files` in `track_db` | yes, with the workspace |
 | A note's text (≤ 256 KB, `NOTE_MAX_BYTES`) | the note's record, `text` | yes |
-| A PDF's or an image's marks, page pins and bookmarks, and a note's marks (≤ 256 KB together a record, `MARKS_MAX_BYTES`) | the record, `highlights`, `pins` and `bookmarks` | yes |
+| Legacy ink, page pins and bookmarks (≤ 256 KB together a record, `MARKS_MAX_BYTES`) | the record, `highlights`, `pins` and `bookmarks` | yes |
+| Notebook identity, page count and revision reference | `files[].notebook` | workspace |
+| Canvas pages and rich annotation layers with their pictures | separate immutable blobs in `track_files_v1` | Drive when connected |
 | A file's bytes | Google Drive ("Track Files" folder), and a copy per device in IndexedDB `track_files_v1` | Drive only |
 | The upload queue, the Drive folder id | `track_files_v1` (`queue`, `meta` stores) | never — per device |
 | The Google access token | memory, and this tab's `sessionStorage` (`track_drive_token_v1`) until its expiry | never |
@@ -44,11 +46,12 @@ Pins turned on in the Outline, the kept page, and full screen: 2026-11-18.
 `{id, kind, name, createdAt, updatedAt}` plus, by kind:
 
 - `folder` — nothing else.
+- `canvas` — `notebook` (see below) and a name ending in `.trackcanvas`.
 - `note` — `text` (a string, possibly empty). Its name always ends `.md`. It may carry
   `highlights` (below), drawn on its Preview; never `pins` or `bookmarks`.
 - `file` — `size` (bytes), `mime` (absent when the browser gave none), `driveId` (absent
   until an upload finished), and the viewer's marks, each absent when there are none:
-  - `highlights` — every mark, of three kinds told apart by `tool` (`markKind`). Stored order
+  - `highlights` — legacy marks, of three kinds told apart by `tool` (`markKind`). Stored order
     is drawing order. `page` is 1-based (an image is page 1; a note's Preview is cut into
     pages `NOTE_PAGE_RATIO` tall). Every coordinate is a fraction 0–1 of the page's rendered
     box — pdf.js's viewport, which includes the page's own rotation, the image's natural
@@ -77,7 +80,7 @@ order field. An unknown `kind` reads as a file. Ids are strings from `TrackStora
 
 1. **One writer per rule.** Every change to `files` is a `files-core.js` writer (`withAdded`,
    `withRenamed`, `withText`, `withDriveId`, `withRemoved`, `withMoved`, `withArranged`, and
-   the marks writers of rule 13). They
+   the marks and notebook writers below). They
    spread records, keep unknown keys, return the input list unchanged for a no-op, and hold no
    date code and mint no ids (`now` and `id` are parameters; the structural case pins it).
 2. **Only `true-storage.html` writes `files`, and only through `_mutateFiles(slotId, fn)`** — a
@@ -102,8 +105,8 @@ order field. An unknown `kind` reads as a file. Ids are strings from `TrackStora
    (`moveRefusal`: `self`, `inside`, `not-folder`). A refused drop writes nothing and says why.
 9. **Rename keeps the extension** (`renamedName`); an empty name is impossible. A file's Drive
    copy is renamed after it; a rename during an upload is carried into the finished copy.
-10. **Nothing of FILES loads until the tab opens — except its pure index.** `file-store.js`
-    and `files-view.js` are injected by `loadFilesScripts` (their `?v=` values live in
+10. **Nothing of FILES loads until the tab opens — except its pure index.** `file-store.js`,
+    the four Canvas scripts and `files-view.js` are injected by `loadFilesScripts` (their `?v=` values live in
     `FILES_SCRIPTS`). PDF.js, marked, DOMPurify and Google's sign-in load only when first
     needed. Since 2026-11-14 `files-core.js` (and `mm-tree-core.js` under it) is loaded WITH
     the page by `true-storage.html` and `sir-ks02.html`, because a Source Dump text block's
@@ -115,7 +118,7 @@ order field. An unknown `kind` reads as a file. Ids are strings from `TrackStora
 12. **Highlights and pins never touch the file.** No mark changes the bytes on the device or
     in Drive, sends a Drive request, or shows on a tile or in the tree; Download and Share give
     the original. A browser case compares the device copy's SHA-256 and watches the network.
-13. **Marks have their own writers and no date code**: `withHighlight`,
+13. **Legacy marks have their own writers and no date code**: `withHighlight`,
     `withoutHighlights`, `withHighlightsRestored`, `withPin`, `withPinEdited`,
     `withPinRenamed`, `withoutPin`, `withBookmark`, `withoutBookmark`. The highlight writers
     act on `kind: 'file'` and `kind: 'note'` records; the pin and bookmark writers on
@@ -134,11 +137,11 @@ order field. An unknown `kind` reads as a file. Ids are strings from `TrackStora
     report refusals separately from a valid unchanged edit. The dialog keeps its draft fields
     and explains a refused save, including a browser storage refusal. Undo only returns what
     was stored and can restore it regardless of the budget.
-15. **A stroke is stored simplified**: `simplifyStroke` (Ramer–Douglas–Peucker, both ends
+15. **A legacy stroke is stored simplified**: `simplifyStroke` (Ramer–Douglas–Peucker, both ends
     kept, distances measured with the page's height/width ratio so x and y count alike),
     clamped to 0–1, rounded to 4 decimals, thinned to 200 points. A stroke shorter than
     0.004 page widths is a tap and is not stored.
-16. **Input:** an Apple Pencil (`pointerType 'pen'`) always draws; a finger or a mouse only
+16. **Legacy input:** an Apple Pencil (`pointerType 'pen'`) always draws; a finger or a mouse only
     while `🖍` or `✒` is on; with `⌫` on, every pointer erases. **With no tool on, the marks
     layer takes no pointer at all** (`pointer-events: none`), so the PDF's text under it can
     be selected and a finger scrolls; its listeners are therefore on the SURFACE under it
@@ -196,6 +199,48 @@ order field. An unknown `kind` reads as a file. Ids are strings from `TrackStora
     over the viewer closes on Escape before it. Leaving the viewer leaves the browser's full
     screen too, **including one the browser grants late** — after `✕` or after the file
     closed (`want` in `useFullView`).
+
+## Canvas pages and annotations
+
+- A record of kind `canvas`, `file` or `note` can have `notebook: {id, size, mime, pages, driveId?}`.
+  Each revision has its own `canvas-` prefixed id. The record id and original file bytes
+  stay put. `typeOfRecord` also opens a PDF uploaded with a validated Track attachment
+  (`kind: 'file', trackPDF: true`) as Canvas. Read the attachment until there is a
+  notebook revision. A normal PDF still uses PDF.js.
+- `TrackCanvasStore` first commits bytes to IndexedDB. Only then can `withNotebook`
+  replace the expected preceding version in the original slot, via `_mutateFiles`.
+  The writer spreads the record and leaves the original's Drive id alone. A refused
+  write preserves the last published reference. Keep failed edits available in memory
+  for Retry or export and warn on unload. Undo / Redo is per open viewer. Replay a
+  legacy gesture only if `withInkSnapshot` still sees its expected marks.
+- After a pause in editing, queue the current revision separately from the original.
+  The existing FILES queue also recovers unsent local versions when FILES opens.
+  `withNotebookUpload` accepts only the matching current revision in its owning slot.
+  Only a confirmed copy can be freed. Before retiring a version locally, check other
+  slots for references. Autosave leaves previously confirmed Drive versions intact.
+- `TrackCanvas` version 1 is self-contained JSON. A portable notebook has at least one
+  ordered page with its own stable id. Its width is 1000 drawing units. `h` is its height,
+  `pt` its physical width in PDF points. A new page has 210 × 297 mm proportions,
+  `lined: true` and empty `items`. Existing source proportions are preserved. Page
+  pictures and backgrounds reference raster data in `assets`. Only used assets travel.
+  Reject unsupported versions, malformed geometry, duplicate page ids, broken references
+  and unreadable pictures before adding an uploaded notebook.
+- In a source overlay, the id `source-N` names page N. Keep existing `highlights` and
+  their 256 KB limits. The first rich edit incorporates visible marks on that page and
+  records their ids in `covered`. Suppress covered marks, including those subsequently
+  erased, both on screen and on export. Read new legacy marks by id. Never convert on open.
+  PDF Notes and thumbnails use the same visible content. Never embed a notebook or
+  picture in the workspace or write through to an original PDF, note or image.
+- Pen width is fixed. Only pencil input uses pressure. Whole and Partial erasure spare
+  locked items, pictures, typed text and the source. A single gesture is one history step.
+  Cut and Delete share a confirmation. Page deletion asks after guarding the last sheet.
+- Native export includes all pages, objects, source snapshots, bookmarks and pin labels.
+  A PDF uses the chosen page range and independent handwriting, highlight, text, picture,
+  ruling and source switches. Filter before both rendering and embedding. Remove navigation,
+  internal coverage metadata and unused assets. With editing enabled, included pictures
+  retain the uncropped image. With editing disabled, write only page images, with no
+  attachment. PNG and JPEG use the same filtered renderer for a single page. Export
+  never mutates the source, and never sends it to an external converter.
 
 ## Source Dump text blocks
 

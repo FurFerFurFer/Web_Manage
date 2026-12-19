@@ -1172,12 +1172,8 @@ these is authorized.
   the shared IndexedDB queue, so both can upload the same file at once. The second copy is sent
   to Drive's trash (`onFilesUploaded` never overwrites a Drive id), so nothing is lost, but the
   bytes go up twice. `navigator.locks` around `pump()` would make it one uploader.
-- **Ink beyond the highlighter and the pen.** The viewer has a see-through highlighter and a
-  thin pen, each of one width (README, "The FILES tab"). Shapes, text boxes, more widths, a
-  lasso to move ink, and Pencil-only palm rejection settings are not built; each is another
-  kind of mark on the record (a new `tool`), inside the same 256 KB budget. A real Apple
-  Pencil, palm rejection and iPad Safari have never been driven here: CDP cannot send
-  `touchType: 'stylus'`, so only the pen pointer path is tested.
+- **Other drawing tools.** Shape recognition and a setting to allow only stylus drawing
+  would need decisions about the expected gestures.
 - **The PDF pages panel has not been used on a real iPad or a real long PDF** (built
   2026-11-15 after two Notability recordings). Tested only in headless Chrome with a
   six-page synthetic PDF: Safari's own selection handles and callout beside the Copy /
@@ -1198,9 +1194,7 @@ these is authorized.
 - **Which pins are on is forgotten when the file closes** (a stated choice, contract rule 21).
   Keeping it per file would be a new key: on the record it would sync and count against the
   256 KB budget; in `localStorage` it would stay on one device.
-- **Export a copy with the highlights burned in.** The marks live only in Track; Download and
-  Share give the original. A burned-in PDF would need a PDF writer (a new dependency) and must
-  never replace the stored bytes.
+
 - **A list of every highlight as text.** The panel's Notes list shows the pages with marks as
   thumbnails; a text highlight stores its boxes, not its words, so there is no list of what
   was highlighted to read or copy.
@@ -1234,6 +1228,18 @@ these is authorized.
   altogether — the `STORAGE` chips and `+ storage` on every Source & Cite card still work, and
   `+Storage` in the header still creates one. Removing the views would delete code only, never
   `trueStorages` or `trueStoragePos`.
+
+### Canvas in FILES · remaining checks
+
+Agreed: Build Canvas and shared notebook tools in FILES with an editable PDF as the main export, optional .trackcanvas, PNG and JPEG exports, and no AI features — because you want to open your work in ordinary apps, keep editing it in Track and control what you share.
+
+- Verify the normal pen, scrolling, palm rejection, camera, pinch zoom and sharing
+  on a physical iPad with Safari. Check whether a PDF sent through a third-party app
+  still contains its Track attachment after that app saves it.
+- For a long, photo-heavy notebook, measure device storage and repeated Drive uploads.
+  A retention policy for older Drive copies would need to protect other slots, offline
+  devices and restored workspaces that still refer to earlier versions.
+- Investigate preserving selectable source text and working links in exported PDFs.
 
 ## Proposal 23: Schedule Page Follow-ups
 

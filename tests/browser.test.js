@@ -20745,7 +20745,7 @@ test('browser suites', skipUnlessChrome, async t => {
     // any tab. They are the pure index — no Drive, no viewer, no PDF.js.
     const LOADED = function () {
       return performance.getEntriesByType('resource').map(function (e) { return e.name; })
-        .filter(function (n) { return /file-store|files-view|pdf\.js|marked|dompurify|gsi\/client/.test(n); });
+        .filter(function (n) { return /file-store|files-view|canvas-(core|store|render|view)\.js|pdf\.js|marked|dompurify|gsi\/client/.test(n); });
     };
     const page = await open('true-storage.html', { db: seedDb({ files: FILES_RECS() }), viewport: FILES_DESK });
     try {
@@ -20762,8 +20762,8 @@ test('browser suites', skipUnlessChrome, async t => {
       await page.evaluate(function () { location.hash = 'files'; return true; });
       await page.waitFor(HAS_SEL, { args: ['[data-files-view]'], message: 'FILES mounted' });
       const got = (await page.evaluate(LOADED)).map(n => n.split('/').pop()).sort();
-      assert.deepEqual(got, ['file-store.js?v=3', 'files-view.js?v=7'],
-        'exactly the two scripts, and no PDF.js, Markdown renderer or Google sign-in until one is needed');
+      assert.deepEqual(got, ['canvas-core.js?v=1','canvas-render.js?v=2','canvas-store.js?v=1','canvas-view.js?v=2','file-store.js?v=3','files-view.js?v=8'],
+        'only FILES and notebook scripts, and no PDF.js, Markdown renderer or Google sign-in until needed');
       // FILES preloads Google's sign-in when Drive is set up, and the shipped
       // client id is real; open() blanks it, so nothing here may reach Google
       await sleep(1500);
@@ -20778,7 +20778,7 @@ test('browser suites', skipUnlessChrome, async t => {
     for (const p of PAGES.filter(p => p !== 'true-storage.html')) {
       const src = fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
       assert.doesNotMatch(src, /file-store\.js|files-view\.js/, p + ' never loads the FILES code');
-      if (p === 'sir-ks02.html') assert.match(src, /<script src="scripts\/files-core\.js\?v=6"><\/script>/, 'KS02 reads file names through files-core.js');
+      if (p === 'sir-ks02.html') assert.match(src, /<script src="scripts\/files-core\.js\?v=7"><\/script>/, 'KS02 reads file names through files-core.js');
       else assert.doesNotMatch(src, /files-core\.js/, p + ' never loads files-core.js');
     }
   });
@@ -21358,6 +21358,8 @@ test('browser suites', skipUnlessChrome, async t => {
     }
     await send('mouseReleased', z, 0);
   };
+  await require('./lib/canvas-cases.js')(t,{openFiles,openMarked,filesOpen,markStroke,realErrors,
+    FILES_OTHER,FILES_RAW,FILES_REC,MARK_RECS,MARK_HLS,MARK_SHA,MARK_HASH,dirLanded,sleep});
   const markMode = async (page, which, on = true) => {
     await page.evaluate(CLICK_SEL, '[data-files-mark-' + which + ']');
     await page.waitFor(function (w, o) {
@@ -22287,7 +22289,7 @@ test('browser suites', skipUnlessChrome, async t => {
       assert.equal(await page.evaluate(PRESSED, '[data-files-mark-draw]'), 'false', 'one tool at a time');
       assert.deepEqual(await page.evaluate(function () {
         return Array.prototype.map.call(document.querySelectorAll('[data-files-mark-color]'), function (e) { return e.getAttribute('data-files-mark-color') + (e.getAttribute('aria-pressed') === 'true' ? '*' : ''); });
-      }), ['black*', 'red', 'blue', 'green'], 'the swatches are the pen\'s');
+      }), ['black*','blue','red','teal','orange','coral','purple','grey'], 'the swatches are the pen\'s');
       const raw = await page.evaluate(FILES_RAW);
       const before = await page.evaluate(FILES_REC, 'm-pdf');
       await markStroke(page, 'mouse', PAGE1, [0.2, 0.4], [0.6, 0.45]);

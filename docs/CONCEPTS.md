@@ -171,6 +171,11 @@ not frame the levels better than the descriptions above.
   but one file can serve many texts.** Opening it means the file, not a page in it ("just the
   file"). The user's words: "for the links I could easily navigate but for the text mostly it
   is files"; "exactly one but on the opposite files can be linked more than 1".
+- **Canvas in FILES** (confirmed 2026-12-17). A Canvas is a notebook of individual lined
+  A4 pages. The same writing tools belong on existing material. A native copy keeps
+  every page, picture and mark editable. A PDF can show just the layers the author wants
+  to share, for example a timetable and highlighted row with the handwritten answers
+  left out. The regular pen has a fixed width.
 - **For now, True Storage is SOURCE DUMP and FILES.** The user, 2026-11-14: "just for now in
   true storage tab SRCH and Multiverse serves no purpose". They were hidden, not deleted; whether
   storages themselves still have a role is open (NOTES, Proposal 22).

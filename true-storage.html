@@ -17,7 +17,7 @@
   <script src="scripts/true-storage-core.js?v=3"></script>
   <script src="scripts/source-dump-core.js?v=4"></script>
   <script src="scripts/mm-tree-core.js?v=3"></script>
-  <script src="scripts/files-core.js?v=6"></script>
+  <script src="scripts/files-core.js?v=7"></script>
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/calendar-core.js?v=15"></script>
   <script src="scripts/note-to-self-core.js?v=5"></script>
@@ -1501,7 +1501,7 @@
     // on, ARE in the <head>, here and in sir-ks02.html: a text block's file
     // chip needs a file's name on any tab. Keep these ?v= values identical to
     // docs/ARCHITECTURE.md.
-    const FILES_SCRIPTS=['scripts/file-store.js?v=3','scripts/files-view.js?v=7'];
+    const FILES_SCRIPTS=['scripts/file-store.js?v=3','scripts/canvas-core.js?v=1','scripts/canvas-render.js?v=2','scripts/canvas-store.js?v=1','scripts/canvas-view.js?v=2','scripts/files-view.js?v=8'];
     const filesLoaded=new Set();
     let filesLoad=null;
     function loadFilesScripts(){
@@ -1765,11 +1765,14 @@
       const onFilesUploaded=useCallback((slotId,id,driveId)=>{
         const TF=window.TrackFiles;
         const r=_mutateFiles(slotId,list=>{
+          if (TF.notebookOwner(list,id)) return TF.withNotebookUpload(list,id,driveId);
           const rec=TF.records(list).find(x=>x.id===id);
           return rec&&!rec.driveId?TF.withDriveId(list,id,driveId):list;
         });
         if (Array.isArray(r)) { if (slotId===slotIdRef.current) setFiles(r); return true; }
         const slot=(_getTrackDB().slots||[]).find(s=>s.id===slotId);
+        const owner=slot&&TF.notebookOwner(slot.files,id);
+        if(owner) return owner.notebook.driveId===driveId;
         const rec=slot?TF.records(slot.files).find(x=>x.id===id):null;
         return !!(rec&&rec.driveId===driveId);
       },[]);
@@ -2127,6 +2130,6 @@
   <script src="scripts/journey-book.js?v=2"></script>
   <script src="scripts/notes-widget.js?v=9"></script>
   <script src="scripts/note-to-self.js?v=6"></script>
-  <script src="scripts/search.js?v=7"></script>
+  <script src="scripts/search.js?v=8"></script>
 </body>
 </html>

@@ -6529,3 +6529,43 @@ with LATEST PREDICTION under it.
   HEAD stayed at `a59de9b` and the journal showed no suspend. `node --check` passed
   for every shared script and the changed tests. `git diff --check` was clean.
 - **Not covered.** Physical touch hardware, Safari and live Firebase sync.
+
+## 2026-12-19 — FILES Canvas, shared notebook tools and exports
+
+- **Round trips.** Five Canvas core cases covered the 64 combinations of the six
+  visibility switches, native and PDF byte offsets, invalid packages, partial erasure,
+  locked items and stale revision checks. Eight browser cases exercised a new notebook,
+  page order, text and pictures, the fixed-width pen, Undo and Redo, cancellation,
+  a refused save followed by Retry, PDF and native reimport with further editing,
+  PNG and JPEG decoding and overlays on a PDF, an image and a note. Original PDF
+  and image hashes stayed equal. The note kept its text.
+- **Reproduced and fixed.** Initially six buttons fell outside the full-screen PDF
+  window. With two columns the 777 px strip left too little vertical travel and the
+  grip test saved `y: 1`. A compact three-column layout measured 468 px in the same
+  1280 × 900 window and retained the dragged position on reopening. Separate failing
+  cases caught a locked stroke that could not be tapped to unlock, a thumbnail label
+  outside its button with controls under the floating notes button, and an empty
+  Markdown preview that blocked ink export. All eight Canvas and all four full-screen
+  cases passed together after the fixes.
+- **Inspected outputs.** A synthetic timetable on lined paper had a locked picture,
+  one highlighted row, a red arrow drawn with varying stylus force and English and
+  Thai text. The pen stored a constant width. A second tab reopened both sheets and
+  read a later edit. Poppler reported A4 at 595.276 × 841.89 points. Extracting the
+  filtered PDF's attachment found only the picture and highlight. Its flattened
+  counterpart had no attachment and rendered pixel-identically. PDF.js also rendered
+  a two-page export at the source dimensions and read its attachment.
+- **Smoke and layouts.** A loopback check on port 8765 opened Home and the four
+  React pages with synthetic records and Drive disabled. All five rendered, the notes
+  widget mounted, Firebase was signed out and no page errors appeared. Inspected the
+  toolbox, pages, export, Grit and Night on desktop and emulated mobile. The page
+  controls cleared the floating buttons at 320, 390, 820, 1024 and 1340 CSS pixels.
+- **Suite evidence.** The initial full run failed the grip assertion. The December 18
+  full run recorded above included the corrected FILES code and Canvas cases. All
+  44 suites passed, with browser plans of 4, 718, 18 and 9. After recovery on December
+  19, no page, runtime script, style or test file had a modification time after that
+  run began. A fresh `node tests/run.js --offline` passed all 40 suites. Direct
+  execution of `node tests/canvas-core.test.js` passed all five cases. Shared scripts
+  and changed tests passed syntax checks. `git diff --check` was clean.
+- **Not exercised.** Real Apple Pencil and palm rejection, Safari, the camera and
+  system share sheet, print quality, live Drive and Firebase, and sustained editing
+  of large photo-heavy notebooks across devices.
