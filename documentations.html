@@ -14,7 +14,7 @@
   <script src="scripts/quest-core.js?v=2"></script>
   <script src="scripts/milestone-core.js?v=4"></script>
   <script src="scripts/kolb-core.js?v=2"></script>
-  <script src="scripts/goal-core.js?v=1"></script>
+  <script src="scripts/goal-core.js?v=3"></script>
   <script src="scripts/project-core.js?v=2"></script>
   <script src="scripts/calendar-core.js?v=15"></script>
   <script src="scripts/doc-table-core.js?v=4"></script>
@@ -2503,6 +2503,25 @@
     const subGoalKids = n => ((n && n.children) || []).filter(c => c && c.isSubGoal);
     const taskKids    = n => ((n && n.children) || []).filter(c => c && !c.isSubGoal);
 
+    /* The word that says which place of a duplicated sub-goal a row is: its
+       HEAD (where the record stands) or a DUPLICATE of it (a link that shows
+       and edits the same record). A word, not a colour or a glyph alone, so
+       it reads the same in both appearances and to a screen reader. Both
+       colours are ones styles.css remaps for Grit. */
+    function DupTag({kind, count}) {
+      const head = kind === 'head';
+      const title = head
+        ? 'The head: this sub-goal also appears in ' + count + ' other place' + (count === 1 ? '' : 's') + ' as a duplicate'
+        : 'A duplicate: the same sub-goal as its head — editing it here edits every place';
+      return (
+        <span data-dup-tag={kind} title={title}
+          className={"shrink-0 rounded border border-gray-700 px-1 text-[10px] leading-4 "
+            + (head ? 'text-violet-300' : 'text-sky-400')}>
+          {head ? 'head' : 'duplicate'}
+        </span>
+      );
+    }
+
     const STAGE_TEXT = { 1: 'S1', 2: 'S2', 3: 'S3', 4: 'S4', sir: 'SIR', finished: 'done' };
     const stageText = s => STAGE_TEXT[s] || (/^sir\d$/.test(s || '') ? 'SIR ' + s.slice(3) : '—');
     const MM_KIND = { 1: 'Declarative', 2: 'Procedural', anchor: 'Anchor' };
@@ -2611,7 +2630,9 @@
       const pages = renderPages(node.id, depth + 1);
       const ck = 'g:' + node.id;
       const isCollapsed = !!collapsed[ck];
-      const active = sel.kind === 'goal' && sel.id === node.id;
+      // a goal opened through one of its duplicates is that duplicate's row
+      const active = sel.kind === 'goal' && sel.id === node.id && !sel.via;
+      const dupCount = TrackGoals.copiesOf(goals, node.id).length;
       const indent = n => ({paddingLeft: 'calc(4px + ' + n + ' * var(--doc-indent, 14px))'});
       const [nestDragOver, setNestDragOver] = useState(false);
       const [arrangeDragOver, setArrangeDragOver] = useState(null); // null | 'before' | 'after'
@@ -2678,6 +2699,7 @@
             </button>
             <span>{depth === 0 ? '🎯' : '◆'}</span>
             <span className={"flex-1 truncate " + (depth === 0 ? 'font-semibold' : '')}>{node.title || 'Untitled'}</span>
+            {dupCount > 0 && <DupTag kind="head" count={dupCount} />}
             <span className="doc-row-acts hidden shrink-0 gap-0.5 group-hover:flex">
               <span draggable onClick={e => e.stopPropagation()} data-goal-handle="nest"
                 onDragStart={e => { e.dataTransfer.setData('application/goal-nest-id', node.id); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); ops.onMouseDrag(node.id); }}
@@ -2710,11 +2732,17 @@
                     ↻ "{orig.title}" is already above — this link loops back
                   </div>
                 );
+                // A DUPLICATE: the same sub-goal as its head, opened here, on
+                // this branch — every edit on its page is the head's.
+                const dupActive = sel.kind === 'goal' && sel.via === k.id;
                 return (
-                  <div key={k.id} data-goal-alias={orig.id} style={indent(depth + 1)} onClick={() => onSelectGoal(orig.id)}
-                    title="A linked sub-goal — this opens the original"
-                    className="flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs text-gray-500 hover:bg-gray-800/60 hover:text-gray-200">
-                    <span className="w-3"></span><span>↗</span><span className="truncate">{orig.title || 'Untitled'}</span>
+                  <div key={k.id} data-goal-alias={orig.id} data-goal-dup={k.id} style={indent(depth + 1)}
+                    onClick={() => onSelectGoal(orig.id, k.id)} aria-current={dupActive ? 'page' : undefined}
+                    title={'A duplicate of "' + (orig.title || 'Untitled') + '" — the same sub-goal as its head, editable here'}
+                    className={"flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs "
+                      + (dupActive ? 'bg-gray-800 text-gray-100' : 'text-gray-400 hover:bg-gray-800/60 hover:text-gray-200')}>
+                    <span className="w-3"></span><span>◆</span><span className="flex-1 truncate">{orig.title || 'Untitled'}</span>
+                    <DupTag kind="dup" />
                   </div>
                 );
               })}
@@ -2929,26 +2957,30 @@
     }
 
     // A sub-goal in its parent's directory: a row that opens the sub-goal's
-    // own page. A LINKED sub-goal opens the one original; one that loops
-    // back to a goal already on this branch is drawn and never followed.
+    // own page. A DUPLICATE (a linked sub-goal) opens the same record on its
+    // own page HERE, under this goal; one that loops back to a goal already
+    // on this branch is drawn and never followed.
     function SubGoalRow({sub, linkId, loop, ctx, rowKey}) {
       const resolve = id => TrackGoals.findNode(ctx.goals, id);
       const sp = !loop && (sub.children || []).length ? TrackMilestone.countLeaves(sub, resolve) : null;
       const pages = loop ? 0 : TrackProject.pagesForGoal(ctx.docPages, sub.id).length;
+      const dups = loop || linkId ? 0 : TrackGoals.copiesOf(ctx.goals, sub.id).length;
       const hit = hitOf(ctx, rowKey);
       return (
-        <div data-proj-row={rowKey} data-proj-subgoal={sub.id} aria-disabled={loop || undefined}
-          onClick={() => { if (!loop) ctx.onSelectGoal(sub.id); }}
+        <div data-proj-row={rowKey} data-proj-subgoal={sub.id} data-proj-dup={linkId || undefined} aria-disabled={loop || undefined}
+          onClick={() => { if (!loop) ctx.onSelectGoal(sub.id, linkId || null); }}
           className={"group my-1 flex items-center gap-2 rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 "
             + (loop ? 'cursor-default opacity-60' : 'cursor-pointer hover:border-gray-600') + nestRing(hit)}>
-          <span className="shrink-0 text-xs text-violet-300">{linkId ? '↗' : '◆'}</span>
+          <span className="shrink-0 text-xs text-violet-300">◆</span>
           <span className="min-w-0 flex-1 truncate text-sm text-gray-200">{sub.title || 'Untitled'}</span>
+          {!loop && linkId && <DupTag kind="dup" />}
+          {dups > 0 && <DupTag kind="head" count={dups} />}
           {pages > 0 && <span className="shrink-0 text-[10px] text-gray-500" title={pages + ' attached page' + (pages > 1 ? 's' : '')}>📄{pages}</span>}
           <span className="shrink-0 text-[10px] text-gray-500">
             {loop ? '↻ already above — this link loops back' : sp && sp.total ? `${sp.done}/${sp.total} tasks done` : 'no tasks yet'}
           </span>
           {!loop && (
-            <DragHandles ctx={ctx} item={{rowKind: linkId ? 'link' : 'sub', id: linkId || sub.id, title: sub.title, icon: linkId ? '↗' : '◆'}}
+            <DragHandles ctx={ctx} item={{rowKind: linkId ? 'link' : 'sub', id: linkId || sub.id, title: sub.title, icon: '◆'}}
               nest={!linkId}
               nestTitle="Drag onto another sub-goal to make this its sub-goal"
               arrangeTitle="Drag to reorder among its siblings" />
@@ -3197,7 +3229,155 @@
       );
     }
 
-    function GoalPage({goalId, ctx: baseCtx, docPages, onSelectGoal, onSelectPage, onAddPage}) {
+    /* ── Duplicated sub-goals (the user's 2026-12-15 request) ─────────────
+       One sub-goal shown under several goals "for the organization's sake":
+       its HEAD is where the record stands, each DUPLICATE is a linked
+       sub-goal (goal-core.js, copiesOf). A duplicate opens the record on its
+       own page in ITS place — its own path, its own sidebar row — and every
+       edit there is the head's, because there is only one record. */
+
+    // Every place the sub-goal `id` stands, head first, then each duplicate
+    // in goal order: the goals above it there, and the link id (null for
+    // the head).
+    function dupPlaces(goals, id) {
+      const above = nodeId => (TrackGoals.findNodePath(goals, nodeId) || []).slice(0, -1);
+      return [{linkId: null, parents: above(id)},
+        ...TrackGoals.copiesOf(goals, id).map(c => ({linkId: c.id, parents: above(c.id)}))];
+    }
+    const placeName = parents => parents.length
+      ? parents.map(p => p.title || 'Untitled').join(' / ') : 'the top level of your goals';
+
+    /* Said on the page of every duplicated sub-goal, wherever it is opened:
+       which place is the head, every place it stands (each opens it there),
+       and — on a duplicate — `Make this the head`, a swap that writes
+       nothing away (goal-core.js, makeHead) and so asks nothing. */
+    function DuplicatesPanel({node, via, ctx, onSelectGoal}) {
+      const places = dupPlaces(ctx.goals, node.id);
+      if (places.length < 2) return null;
+      const others = places.length - 1;
+      const here = via ? via.id : null;
+      const canHead = !!via && !!ctx.mutate && TrackGoals.makeHead(ctx.goals, via.id) !== ctx.goals;
+      const makeHead = () => {
+        // the head then stands HERE, so this page shows it as the head
+        if (ctx.mutate(g => TrackGoals.makeHead(g, via.id), [node.id, via.id])) onSelectGoal(node.id);
+      };
+      return (
+        <div data-proj-dups className="mb-3 rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-xs text-gray-400">
+          <div className="flex flex-wrap items-center gap-2">
+            <DupTag kind={via ? 'dup' : 'head'} count={others} />
+            <span data-proj-dups-says className="min-w-[12rem] flex-1">
+              {via
+                ? <>A duplicate. Its head is under <span className="font-semibold text-gray-200">{placeName(places[0].parents)}</span>.</>
+                : <>The head. It also appears in {others} other place{others === 1 ? '' : 's'} as a duplicate.</>}
+              {' '}Editing it in any place edits every place.
+            </span>
+            {canHead && (
+              <button data-proj-make-head onClick={makeHead}
+                title="This place holds the sub-goal from now on, and the old place becomes a duplicate. Nothing is deleted."
+                className="shrink-0 rounded border border-gray-700 px-2 py-0.5 text-gray-300 hover:border-gray-500 hover:text-gray-100">Make this the head</button>
+            )}
+          </div>
+          <ul className="mt-2 flex flex-wrap items-center gap-1" aria-label="Every place this sub-goal appears">
+            {places.map(p => {
+              const isHere = p.linkId === here;
+              return (
+                <li key={p.linkId || 'head'}>
+                  <button data-proj-dup-place={p.linkId || 'head'} aria-current={isHere ? 'page' : undefined}
+                    onClick={() => { if (!isHere) onSelectGoal(node.id, p.linkId); }}
+                    title={isHere ? 'You are here' : 'Open it under ' + placeName(p.parents)}
+                    className={"flex max-w-full items-center gap-1 rounded border px-2 py-0.5 "
+                      + (isHere ? 'cursor-default border-gray-500 text-gray-100' : 'border-gray-800 text-gray-400 hover:border-gray-600 hover:text-gray-200')}>
+                    <span className="truncate">{placeName(p.parents)}</span>
+                    {!p.linkId && <span className="shrink-0 text-[10px] text-violet-300">head</span>}
+                    {isHere && <span className="shrink-0 text-[10px] text-gray-500">· here</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      );
+    }
+
+    /* `＋ link`, beside ＋ sub-goal: link a sub-goal that already exists
+       under this goal as well — a DUPLICATE of it here, its head staying
+       where it is (the user, 2026-12-15: "just use link as a plus button").
+       The sub-goals offered, and the write, are goal-core.js's (linkSources —
+       copyTargets asked from this end — and addLinkedSubGoal), and the pick
+       is checked again against the FRESH tree inside mutate, so a sub-goal
+       linked here or deleted in another tab since the list was drawn writes
+       nothing. It asks nothing: it deletes nothing, and `remove this
+       duplicate` on the new row's page undoes it. */
+    function AddLinkRow({node, ctx}) {
+      const [open, setOpen] = useState(false);
+      const [q, setQ] = useState('');
+      const [done, setDone] = useState(null);
+      const openRef = useRef(null);
+      const wasOpen = useRef(false);
+      // closing returns the focus to the button that opened the list
+      useEffect(() => {
+        if (!open && wasOpen.current && openRef.current) openRef.current.focus();
+        wasOpen.current = open;
+      }, [open]);
+      useEffect(() => { setOpen(false); setQ(''); setDone(null); }, [node.id]);
+      if (!ctx.mutate) return null;
+      const close = () => { setOpen(false); setQ(''); };
+      if (!open) return (
+        <>
+          <button ref={openRef} data-proj-add-link aria-expanded="false" onClick={() => { setOpen(true); setDone(null); }}
+            title="Link a sub-goal you already have under this goal too. It stays one sub-goal: editing it in any place edits every place."
+            className="mt-1 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-800/60 hover:text-violet-300">＋ link</button>
+          {done && <span data-proj-add-link-done role="status" className="mt-1 self-center text-[11px] text-gray-500">Linked “{done}” here.</span>}
+        </>
+      );
+      const sources = TrackGoals.linkSources(ctx.goals, node.id);
+      const where = id => placeName((TrackGoals.findNodePath(ctx.goals, id) || []).slice(0, -1));
+      const needle = q.trim().toLowerCase();
+      const shown = needle ? sources.filter(x => (x.title + ' ' + where(x.id)).toLowerCase().includes(needle)) : sources;
+      const pick = x => {
+        const ok = ctx.mutate(g => TrackGoals.linkSources(g, node.id).some(y => y.id === x.id)
+          ? TrackGoals.addLinkedSubGoal(g, node.id, x.id, goalCreations(g, node.id))
+          : g);
+        if (ok) { setDone(x.title); close(); }
+      };
+      return (
+        <div data-proj-add-link-picker className="w-full rounded border border-gray-800 bg-gray-900/60 p-2"
+          onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
+          <div className="flex items-center gap-1.5">
+            <input autoFocus data-proj-add-link-q value={q} onChange={e => setQ(e.target.value)}
+              aria-label="Find the sub-goal to link here"
+              placeholder="Link which sub-goal here?"
+              className="min-w-0 flex-1 rounded border border-gray-700 bg-gray-950 px-2 py-1 text-sm text-gray-200 placeholder-gray-600" />
+            <button onClick={close} aria-label="Close" className="px-1 text-xs text-gray-500 hover:text-gray-200">✕</button>
+          </div>
+          <div className="mt-1 text-[11px] text-gray-500">
+            It stays one sub-goal: its head stays where it is, and editing it in any place edits every place.
+          </div>
+          {sources.length === 0 ? (
+            <div data-proj-add-link-none className="py-2 text-[11px] italic text-gray-600">
+              No sub-goal can be linked here: each one is already here, is this one or holds it.
+            </div>
+          ) : shown.length === 0 ? (
+            <div className="py-2 text-[11px] italic text-gray-600">Nothing matches “{q.trim()}”.</div>
+          ) : (
+            <ul className="mt-1 max-h-64 overflow-y-auto">
+              {shown.map(x => (
+                <li key={x.id}>
+                  <button data-proj-add-link-source={x.id} onClick={() => pick(x)}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-gray-300 hover:bg-gray-800/60 hover:text-gray-100">
+                    <span className="shrink-0 text-xs text-violet-300">◆</span>
+                    <span className="min-w-0 flex-1 truncate">{x.title}</span>
+                    <span className="min-w-0 max-w-[45%] shrink truncate text-[10px] text-gray-500">{where(x.id)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+
+    function GoalPage({goalId, viaId, ctx: baseCtx, docPages, onSelectGoal, onSelectPage, onAddPage}) {
       const goals = baseCtx.goals;
       const node = TrackGoals.findNode(goals, goalId);
       if (!node || node.isLink) return (
@@ -3205,8 +3385,16 @@
           This goal is not in your goals any more — it was deleted, here or in the goal tree.
         </div>
       );
-      const path = TrackGoals.findNodePath(goals, goalId) || [node];
+      // Opened through a duplicate, the page stands in the DUPLICATE's place:
+      // its path, its breadcrumb, its loop guard. A duplicate removed since
+      // (here or in another tab) leaves the page on the head, where it is.
+      const viaNode = viaId ? TrackGoals.findNode(goals, viaId) : null;
+      const via = viaNode && viaNode.isLink && viaNode.linkedTaskId === node.id ? viaNode : null;
+      const path = via
+        ? [...(TrackGoals.findNodePath(goals, via.id) || [via]).slice(0, -1), node]
+        : TrackGoals.findNodePath(goals, goalId) || [node];
       const ancestors = path.slice(0, -1);
+      const nextHead = via ? null : TrackGoals.nextHeadOf(goals, node.id);
       const resolve = id => TrackGoals.findNode(goals, id);
       const subs = subGoalKids(node);
       const tasks = taskKids(node);
@@ -3264,6 +3452,7 @@
             {prog && prog.total ? ` · ${prog.done}/${prog.total} tasks done` : ''}
             {auto !== null ? ` · mind-map targets ${auto ? 'all met' : 'not all met'}` : ''}
           </div>
+          <DuplicatesPanel node={node} via={via} ctx={ctx} onSelectGoal={onSelectGoal} />
 
           {/* ONE directory: sub-goals, tasks, milestones and this goal's page
               links, in the order they are stored — the links wherever they
@@ -3284,6 +3473,7 @@
           </div>
           <div className="mt-2 flex flex-wrap items-start gap-1">
             <AddSubGoalRow node={node} ctx={ctx} />
+            <AddLinkRow node={node} ctx={ctx} />
             {subs.length === 0 && <AddTaskRow parentId={node.id} ctx={ctx} />}
             {subs.length === 0 && <AddMilestoneRow owner={node} ctx={ctx} />}
             <button data-proj-add-page onClick={() => onAddPage(node.id)} title="A new documentation page, linked here"
@@ -3305,7 +3495,42 @@
             <div data-proj-learn-empty className={section + ' flex items-center'}>To learn{learnEdit}</div>
           )}
 
-          {ctx.mutate && (
+          {ctx.mutate && via && (
+            <div className="mt-12 border-t border-gray-800/70 pt-3">
+              <button data-proj-remove-dup className="text-xs text-gray-600 hover:text-red-400"
+                onClick={() => {
+                  // Only the link goes: the record, its head and every other
+                  // duplicate stay. Asks first, as every unlink does.
+                  const parent = ancestors[ancestors.length - 1] || null;
+                  const head = dupPlaces(goals, node.id)[0];
+                  const msg = `Remove this duplicate of "${node.title || 'Untitled'}" from "${(parent && parent.title) || 'Untitled'}"?`
+                    + `\n\nThe sub-goal is not deleted: its head under "${placeName(head.parents)}" keeps everything in it, and so does every other duplicate.`;
+                  if (!window.confirm(msg)) return;
+                  if (ctx.mutate(g => TrackGoals.unlinkTask(g, via.id))) ctx.onGoalDeleted(parent ? parent.id : null);
+                }}>remove this duplicate</button>
+            </div>
+          )}
+          {ctx.mutate && !via && nextHead && (
+            <div className="mt-12 border-t border-gray-800/70 pt-3">
+              <button data-proj-delete-goal data-proj-hand-over={nextHead.id} className="text-left text-xs text-gray-600 hover:text-red-400"
+                onClick={() => {
+                  // The head of a duplicated sub-goal: removing it here deletes
+                  // nothing — its first duplicate becomes the head and keeps it
+                  // all (goal-core.js, deleteGoalPlacement). If that duplicate
+                  // is gone by the time of the write (another tab), nothing is
+                  // written: the prompt promised nothing would be deleted.
+                  const parent = ancestors[ancestors.length - 1] || null;
+                  const nextParents = (TrackGoals.findNodePath(goals, nextHead.id) || []).slice(0, -1);
+                  const msg = `Remove "${node.title || 'Untitled'}" from ${parent ? `"${parent.title || 'Untitled'}"` : 'the top level of your goals'}?`
+                    + `\n\nNothing is deleted. Its duplicate under "${placeName(nextParents)}" becomes the head and keeps everything in it: tasks, sub-goals, to-learn, milestones and attached pages.`
+                    + `\n\nTo delete it everywhere, remove its duplicates first.`;
+                  if (!window.confirm(msg)) return;
+                  if (ctx.mutate(g => TrackGoals.nextHeadOf(g, node.id) ? TrackGoals.deleteGoalPlacement(g, node.id) : g, [node.id]))
+                    ctx.onGoalDeleted(parent ? parent.id : null);
+                }}>remove from here — its duplicate under “{placeName((TrackGoals.findNodePath(goals, nextHead.id) || []).slice(0, -1))}” becomes the head</button>
+            </div>
+          )}
+          {ctx.mutate && !via && !nextHead && (
             <div className="mt-12 border-t border-gray-800/70 pt-3">
               <button data-proj-delete-goal className="text-xs text-gray-600 hover:text-red-400"
                 onClick={() => {
@@ -3322,7 +3547,10 @@
                     + (pageN ? `\n\n${pageN} documentation page${pageN > 1 ? 's' : ''} attached here will be KEPT, listed under "Detached — goal deleted", where ${pageN > 1 ? 'they' : 'it'} can be attached to another goal or moved to Events.` : '');
                   if (!window.confirm(msg)) return;
                   const parent = ancestors.length ? ancestors[ancestors.length - 1] : null;
-                  if (ctx.mutate(g => TrackGoals.deleteNode(g, node.id))) ctx.onGoalDeleted(parent ? parent.id : null);
+                  // deleteGoalPlacement, not deleteNode: if another tab gave it a
+                  // duplicate since this page was drawn, that duplicate becomes
+                  // the head rather than being left naming nothing.
+                  if (ctx.mutate(g => TrackGoals.deleteGoalPlacement(g, node.id), [node.id])) ctx.onGoalDeleted(parent ? parent.id : null);
                 }}>delete this {ancestors.length ? 'sub-goal' : 'goal'}</button>
             </div>
           )}
@@ -3844,14 +4072,17 @@
         : activePageId;
       const activePage = docPages.find(p => p.id === shownPageId) || null;
       const shownGoalId = docTab === 'projects' && projSel && projSel.kind === 'goal' ? projSel.id : null;
+      const shownVia = shownGoalId !== null ? projSel.via || null : null;
 
       // Open any page, in whichever tab it belongs to.
       function openPage(id, pages = docPages) {
         if (TrackProject.projectOf(pages, id) !== null) { setDocTab('projects'); setProjSel({kind: 'page', id}); }
         else { setDocTab('events'); setActivePageId(id); }
       }
-      function openGoal(id) {
-        setDocTab('projects'); setProjSel({kind: 'goal', id});
+      // `via`: a duplicate's link id — the goal opened in that duplicate's
+      // place (GoalPage). Absent opens it where it stands, as its head.
+      function openGoal(id, via) {
+        setDocTab('projects'); setProjSel(via ? {kind: 'goal', id, via} : {kind: 'goal', id});
         setSidebarFull(false); setArmedRowId(null);
       }
 
@@ -4681,7 +4912,7 @@
                   the empty-state message in the other branch. */}
               {shownGoalId ? (
                 <div className="docs-editor-body mx-auto max-w-3xl px-10 py-10 font-sans">
-                  <GoalPage goalId={shownGoalId} ctx={projCtx} docPages={docPages}
+                  <GoalPage goalId={shownGoalId} viaId={shownVia} ctx={projCtx} docPages={docPages}
                     onSelectGoal={openGoal} onSelectPage={id=>openPage(id)}
                     onAddPage={gid=>addPage(null, gid)} />
                 </div>

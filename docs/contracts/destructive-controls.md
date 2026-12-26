@@ -89,6 +89,16 @@ no copy added; a doctored copy that saves before asking fails it. **Download** a
 copy itself delete nothing in `track_db` and do not ask. Pruning old copies (the fifteenth daily,
 the fourth *before restore*) deletes only copies, never data, and does not ask either.
 
+A **duplicated sub-goal** (Documentations → Projects, 2026-12-15; rules in
+`docs/contracts/documentations.md`) has two prompts and two deliberate exclusions, all at the
+call site on its page because the `TrackGoals` writers are pure and have other callers.
+`remove this duplicate` asks — it removes a place — and says the sub-goal is not deleted and
+names where its head stands. Deleting a **head** that has a duplicate asks too, and its prompt
+says nothing is deleted and which duplicate becomes the head. Nothing is written before the
+answer. Both are pinned by a `DUPLICATES:` case that presses Cancel and asserts `track_db`
+byte-identical. **`＋ link`** adds a place and deletes nothing, and **`Make this the
+head`** is a swap of two places, undone by pressing it on the other one; neither asks.
+
 **Integrated MMs** (Knowledge Record). `linkGoal` asks before unlinking a saved
 `integratedGoalId`. `updateMMExplanation` asks before replacing an existing Integrated
 root description with blank text. Both handlers check for a no-op first and call

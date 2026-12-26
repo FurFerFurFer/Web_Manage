@@ -342,6 +342,18 @@ md5-identical before and after) Kolb step 4 renamed to Prediction passed all **4
 **16 minutes**: 697 main browser cases (three new), 4 Firebase conflict cases, 18 search and 9
 same-page; `search-core` had 23. The third run at that speed.
 
+On December 15 (16:42–16:58, on the charger with no suspend in the journal, the tree's code
+md5-identical before and after) duplicated sub-goals passed all **43 suites** in **17 minutes**:
+703 main browser cases (six new), 4 Firebase conflict cases, 18 search and 9 same-page;
+`goal-core` had 96. The fourth run at that speed.
+Later that day (21:06–21:23, same conditions) `＋ link` replacing `⧉ duplicate to…` passed all
+**43 suites** again in **17 minutes**: 703 main browser cases (two rewritten, none added), the
+same Firebase, search and same-page counts; `goal-core` had 97.
+
+On December 26 (11:04–11:21, on the charger, the copy md5-identical before and after) the live version plus
+duplicated sub-goals passed all **44 suites** in **17 minutes**: 718 main browser cases, 4 Firebase conflict
+cases, 18 search and 9 same-page. `canvas-core` is the suite added since December 15.
+
 The paragraph `AGENTS.md` carried until 2026-11-10, verbatim. `AGENTS.md` now keeps only
 the totals; append later timings here.
 

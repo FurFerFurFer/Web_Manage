@@ -1253,7 +1253,9 @@ authorized.
   1. choosing which mind maps a goal needs: linking and unlinking `toLearn` (Projects lists them
      read-only);
   2. a mind map's target and its milestone waypoints (`mmTargets`);
-  3. linking an existing task, or a goal as a sub-goal (`^ link`), and unlinking one;
+  3. linking an existing task, or an ultimate goal as a sub-goal (`^ link`), and unlinking one
+     (a sub-goal is duplicated and its duplicate removed in Projects since 2026-12-15,
+     Proposal 26);
   4. the order of a goal's milestone types.
 
   Until then the tree opens at `progress.html#progress` and from a goal page's `↗ Goal tree` and
@@ -1350,6 +1352,35 @@ Gains", "Note to self"). None of these is authorized.
   reverted compiles again. Four records of up to ~1 MB of code each, no user data.
 - **`progress.html`'s `calcStreak` is the last streak code outside a core module.** Moving the
   consecutive-day count beside `activeDays` would let Home show the streak number too.
+
+## Proposal 26: Duplicated Sub-goals — Follow-ups
+
+Agreed: A subgoal can be duplicated under several ultimate goals as linked copies with synced content, one clearly marked head, and every copy equally editable — because one subgoal often serves several goals and you want to organize it in each place without the copies drifting apart.
+
+Built on 2026-12-15, online since 2026-12-26 (README, "Projects: the goal tree as pages"; rules in
+`docs/contracts/documentations.md` and `docs/contracts/destructive-controls.md`; words in
+`docs/CONCEPTS.md`). The UI says **duplicate** and **head**, the user's words. One choice was made
+in the build and is open to the user: when a head is deleted, the duplicate that becomes the
+head is the **first in goal order**, not the oldest — a duplicate stores no creation time. None of
+these is authorized.
+
+- **The hidden goal tree's delete still leaves duplicates naming nothing.** `progress.html`'s
+  sub-goal delete calls `deleteNode`, so deleting a head there leaves its duplicates drawn as
+  "linked goal removed" rows. Switching that call to `TrackGoals.deleteGoalPlacement` (with the
+  Projects prompt's wording) would make both pages agree; it is the tree's last word on duplicates.
+- **A duplicate can be put under a goal that holds tasks and no sub-goals.** The picker follows the
+  tree's existing `^ link` here, which allows it, so such a goal ends up with tasks beside a
+  sub-goal — a shape Progress normally avoids with its `original`/`default` sub-goal. Whether a
+  duplicate should first move that goal's work into a `default` sub-goal is a choice.
+- **Sub-goals inside a duplicated sub-goal open at the head's place.** Only the duplicated sub-goal
+  itself carries its place (`projSel.via`); a click on one of its own sub-goals from a duplicate's
+  page opens that sub-goal under the head. Carrying a place down several levels would need a
+  path, not one link id.
+- **No address opens a duplicate.** `?goal=<id>` and PROGRESSION's links name the sub-goal and open
+  its head; there is no `?via=`. Add one only if a link to a particular place is wanted.
+- **An ultimate goal cannot be linked from Projects.** `＋ link` offers sub-goals only (the
+  request); linking an ultimate goal under another goal is still the tree's `^ link` (Proposal 23,
+  item 3).
 
 ## Track World: Computer Feasibility
 

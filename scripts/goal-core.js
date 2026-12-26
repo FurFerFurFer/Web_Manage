@@ -757,6 +757,146 @@
     return walk(goals);
   }
 
+  /* ── Duplicated sub-goals (the user's 2026-12-15 request) ─────────────────
+     "Link subgoals in ultimate goals allowing subgoal to be duplicated for
+     the organization's sake but those duplicates are linked with a clear
+     head, all duplicates are still equally editable."
+
+     A DUPLICATE is the linked sub-goal Progress has always stored, a link
+     node {id, linkedTaskId, isLink, isSubGoal}; its HEAD is the node it
+     names — the one record every duplicate shows, so an edit made through
+     any of them is made to all. Nothing here adds a stored key: which place
+     is the head is simply where the record stands. Every walk below is a
+     plain tree walk that never follows a link, so a stored link loop cannot
+     make one go round; `linkWouldLoop` stays the one loop test. */
+
+  // Every node in tree order, links included but never entered (a link owns
+  // no children of its own). A null entry is skipped rather than thrown on.
+  function nodesOf(goals) {
+    const out = [];
+    (function walk(nodes) {
+      (nodes || []).forEach(n => {
+        if (!n) return;
+        out.push(n);
+        if (!n.isLink) walk(n.children);
+      });
+    })(goals);
+    return out;
+  }
+
+  // Replace nodes BY IDENTITY: `map` takes a node to its replacement, or to
+  // null to remove it. Only the lists on the way to a replaced node are
+  // rebuilt, and a replaced node's own subtree is not entered — so nothing
+  // else is re-spread, and a call that replaces nothing returns its input.
+  function replaceNodes(nodes, map) {
+    let changed = false;
+    const next = [];
+    (nodes || []).forEach(n => {
+      if (map.has(n)) {
+        changed = true;
+        const r = map.get(n);
+        if (r) next.push(r);
+        return;
+      }
+      if (!n || n.isLink || !Array.isArray(n.children) || n.children.length === 0) { next.push(n); return; }
+      const kids = replaceNodes(n.children, map);
+      if (kids === n.children) { next.push(n); return; }
+      changed = true;
+      next.push({ ...n, children: kids });
+    });
+    return changed ? next : nodes;
+  }
+
+  // The duplicates of goal `id`: every linked sub-goal naming it, in tree
+  // order. The head itself is not in the list.
+  function copiesOf(goals, id) {
+    if (id == null) return [];
+    return nodesOf(goals).filter(n => n.isLink && n.isSubGoal && n.linkedTaskId === id);
+  }
+
+  // The duplicate that becomes the head when the head is removed from where
+  // it stands: the first in goal order that is not INSIDE the head — one in
+  // there links back up its own branch, and would leave with it. Null when
+  // there is none, or when `id` is not a goal record.
+  function nextHeadOf(goals, id) {
+    const head = nodesOf(goals).find(n => n.id === id);
+    if (!head || head.isLink) return null;
+    const inside = new Set(nodesOf([head]));
+    return copiesOf(goals, id).find(c => !inside.has(c)) || null;
+  }
+
+  // Where a duplicate of goal `id` may be put, in tree order with its depth:
+  // every ultimate goal and sub-goal except the goal itself and anything
+  // inside it, a place the new link would loop through (linkWouldLoop), and
+  // a place that already holds the goal or a duplicate of it — a second one
+  // there would organize nothing. Milestone blocks and tasks are not places.
+  function copyTargets(goals, id) {
+    const out = [];
+    const self = nodesOf(goals).find(n => n.id === id);
+    if (!self || self.isLink) return out;
+    function walk(nodes, depth, seen) {
+      (nodes || []).forEach(n => {
+        if (!n || n.isLink || isMilestoneNode(n) || seen.has(n.id)) return;
+        if (depth > 0 && !n.isSubGoal) return;
+        if (n.id === id) return;
+        const holds = (n.children || []).some(c => c && (c.id === id || (c.isLink && c.linkedTaskId === id)));
+        if (!holds && !linkWouldLoop(goals, n.id, id)) out.push({ id: n.id, title: n.title || 'Untitled', depth });
+        walk(n.children, depth + 1, new Set([...seen, n.id]));
+      });
+    }
+    walk(goals, 0, new Set());
+    return out;
+  }
+
+  // Which sub-goals may be linked under `parentId` — the `＋ link` button on
+  // its page in Projects: every sub-goal record whose copyTargets include
+  // that place. The same rule as copyTargets, asked from the other end, so
+  // the two can never disagree. Goal order; a sub-goal that already has
+  // duplicates is listed once, as its head. An ultimate goal is never listed:
+  // its place cannot hold a link (makeHead).
+  function linkSources(goals, parentId) {
+    if (parentId == null || !Array.isArray(goals)) return [];
+    return nodesOf(goals)
+      .filter(n => !n.isLink && n.isSubGoal && !goals.includes(n) && !isMilestoneNode(n)
+        && copyTargets(goals, n.id).some(t => t.id === parentId))
+      .map(n => ({ id: n.id, title: n.title || 'Untitled' }));
+  }
+
+  // Make the duplicate `linkId` the head: the head's record and that link
+  // trade places, each unchanged, ids and all — so every other duplicate,
+  // page, quest and milestone naming either id still finds it, and the same
+  // call on the link now standing in the old place undoes it. Refused (the
+  // input returned) unless `linkId` is a linked sub-goal whose head is a
+  // sub-goal: an ultimate goal's place cannot hold a link. Refused too for a
+  // duplicate inside its own head, and for an id held by two nodes.
+  function makeHead(goals, linkId) {
+    const all = nodesOf(goals);
+    const link = all.find(n => n.id === linkId);
+    if (!link || !link.isLink || !link.isSubGoal) return goals;
+    const heads = all.filter(n => !n.isLink && n.id === link.linkedTaskId);
+    if (heads.length !== 1 || all.filter(n => n.id === linkId).length !== 1) return goals;
+    const head = heads[0];
+    if (!head.isSubGoal || goals.includes(head)) return goals;
+    if (nodesOf([head]).includes(link)) return goals;
+    return replaceNodes(goals, new Map([[head, link], [link, head]]));
+  }
+
+  // Delete a goal or sub-goal from where it stands. With a duplicate
+  // elsewhere (nextHeadOf), NOTHING is deleted: the record moves into that
+  // duplicate's place, which becomes the head, and its link goes — tasks,
+  // sub-goals, to-learn, milestones, pages and every other duplicate stay.
+  // With none it is deleteNode, everything under it going too. An id held
+  // by two nodes is refused rather than guessed at.
+  function deleteGoalPlacement(goals, id) {
+    const next = nextHeadOf(goals, id);
+    if (!next) return deleteNode(goals, id);
+    const all = nodesOf(goals);
+    const holders = all.filter(n => n.id === id);
+    if (holders.length !== 1 || all.filter(n => n.id === next.id).length !== 1) return goals;
+    const head = holders[0];
+    return replaceNodes(goals, new Map([[head, null], [next, head.isSubGoal ? head : { ...head, isSubGoal: true }]]));
+  }
+
   function getMMDescendants(mmId, mms, _visited = new Set()) {
     const children = mms.filter(m => (m.parentIds || []).includes(mmId));
     return children.flatMap(c => {
@@ -891,6 +1031,12 @@
     addLinkedTask,
     addLinkedSubGoal,
     unlinkTask,
+    copiesOf,
+    nextHeadOf,
+    copyTargets,
+    linkSources,
+    makeHead,
+    deleteGoalPlacement,
     nestGoalIntoGoal,
     nestSubGoalIntoSubGoal,
     nestTaskIntoTask,

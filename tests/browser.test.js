@@ -18352,6 +18352,230 @@ test('browser suites', skipUnlessChrome, async t => {
     await page.close();
   });
 
+  // ── DUPLICATED SUB-GOALS (the user's 2026-12-15 request) ──────────────────
+  /* One sub-goal under several goals: its HEAD is where the record stands,
+     each DUPLICATE is a linked sub-goal naming it, and an edit made through
+     any place is made to the one record. "Theory" is the head under "Pass
+     the exam"; "Teach a class" holds a duplicate of it. */
+  const DUP_SEED = () => seedDb({
+    goals: [
+      F.task('dg-a', { title: 'Pass the exam', toLearn: [], mmTargets: {}, milestones: [], children: [
+        F.task('ds-t', { title: 'Theory', isSubGoal: true, toLearn: [], mmTargets: {}, milestones: [],
+          children: [F.task('dt-1', { title: 'Read ch1' })] }),
+        F.task('ds-p', { title: 'Practice', isSubGoal: true, toLearn: [], mmTargets: {}, milestones: [], children: [] })
+      ] }),
+      F.task('dg-b', { title: 'Teach a class', toLearn: [], mmTargets: {}, milestones: [], children: [
+        F.task('ds-l', { title: 'Lesson plans', isSubGoal: true, toLearn: [], mmTargets: {}, milestones: [], children: [] }),
+        { id: 'dl-t', linkedTaskId: 'ds-t', isLink: true, isSubGoal: true }
+      ] }),
+      F.task('dg-c', { title: 'Get fit', toLearn: [], mmTargets: {}, milestones: [], children: [F.task('dt-2', { title: 'Run' })] })
+    ],
+    docPages: [F.docPage('dp-t', { title: 'Theory notes', goalId: 'ds-t' })]
+  });
+  const openDups = async (opts = {}) => {
+    const page = await open('documentations.html', Object.assign({ db: DUP_SEED() }, opts));
+    await page.waitFor(function () { return !!document.querySelector('[data-doc-tab="projects"]'); },
+      { message: 'the Events | Projects tabs' });
+    await page.evaluate(CLICK_SEL, '[data-doc-tab="projects"]');
+    await page.waitFor(function () { return !!document.querySelector('[data-goal-row="dg-a"]'); },
+      { message: 'the Projects goal tree' });
+    return page;
+  };
+  const KIDS_IN = function (id) {
+    var db = JSON.parse(localStorage.getItem('track_db') || '{}');
+    function find(ns) {
+      for (var i = 0; i < (ns || []).length; i++) {
+        if (ns[i].id === id) return ns[i];
+        var r = find(ns[i].children); if (r) return r;
+      }
+      return null;
+    }
+    var n = find((((db.slots || [])[0]) || {}).goals);
+    return n ? (n.children || []).map(function (c) { return c.id; }) : null;
+  };
+  const CRUMBS = function () {
+    var t = document.querySelector('[data-proj-goal] .docs-toolbar');
+    return t ? t.textContent : '';
+  };
+  const openDup = async (page, linkId) => {
+    await page.evaluate(CLICK_SEL, '[data-goal-dup="' + linkId + '"]');
+    await page.waitFor(function () {
+      var s = document.querySelector('[data-proj-dups] [data-dup-tag]');
+      return !!s && s.getAttribute('data-dup-tag') === 'dup';
+    }, { message: 'the page opened through duplicate ' + linkId });
+  };
+
+  await t.test('DUPLICATES: ＋ link puts a sub-goal you already have under this goal too — one record, edited from either place', async () => {
+    const page = await openDups();
+    try {
+      await openGoalPage(page, 'dg-c');
+      assert.equal(await page.evaluate(HAS_SEL, '[data-proj-dups]'), false, 'a goal nobody duplicated says nothing about it');
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-add-link]'), true, '＋ link sits with the other plus buttons');
+      await page.waitFor(function () { return !!document.querySelector('[data-proj-add-link-picker]'); }, { message: 'the list of sub-goals' });
+      assert.deepEqual(await page.evaluate(SEL_ATTRS, '[data-proj-add-link-source]', 'data-proj-add-link-source'),
+        ['ds-t', 'ds-p', 'ds-l'], 'every sub-goal, in goal order');
+      const before = await page.evaluate(READ_RAW);
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-add-link-source="ds-p"]'), true);
+      await writeLanded(page, before, 'the link');
+      const kids = await page.evaluate(KIDS_IN, 'dg-c');
+      assert.equal(kids.length, 2, 'Get fit holds its task and the duplicate');
+      const made = (await page.evaluate(GOAL_IN, 'dg-c')).children[1];
+      assert.deepEqual(Object.keys(made).sort(), ['id', 'isLink', 'isSubGoal', 'linkedTaskId'],
+        'stored as the linked sub-goal Progress has always stored — no new key');
+      assert.equal(made.linkedTaskId, 'ds-p');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-a'), ['ds-t', 'ds-p'], 'the head stays where it was');
+      assert.equal(await page.evaluate(HAS_SEL, '[data-proj-add-link-done]'), true, 'it says what was linked');
+      await page.waitFor(function (id) { return !!document.querySelector('[data-proj-dup="' + id + '"] [data-dup-tag="dup"]'); },
+        { args: [made.id], message: 'the new row in this directory, marked duplicate' });
+      await page.waitFor(function (id) { return !!document.querySelector('[data-goal-dup="' + id + '"]'); },
+        { args: [made.id], message: 'the duplicate\'s sidebar row' });
+      assert.equal(await page.evaluate(HAS_SEL, '[data-goal-row="ds-p"] [data-dup-tag="head"]'), true, 'the head is marked in the sidebar');
+      assert.equal(await page.evaluate(HAS_SEL, '[data-goal-dup="' + made.id + '"] [data-dup-tag="dup"]'), true, 'and so is the duplicate');
+
+      // the duplicate opens in ITS place, and an edit there is the head's
+      await openDup(page, made.id);
+      assert.match(await page.evaluate(CRUMBS), /Get fit/, 'the duplicate\'s own path');
+      assert.doesNotMatch(await page.evaluate(CRUMBS), /Pass the exam/);
+      const before2 = await page.evaluate(READ_RAW);
+      assert.equal(await page.evaluate(FOCUS_SET, SET_REACT_INPUT, '[data-proj-title]', 'Practice for both'), true);
+      await page.evaluate(FOCUS_OUT, '[data-proj-title]');
+      await writeLanded(page, before2, 'the title typed on the duplicate');
+      assert.equal((await page.evaluate(GOAL_IN, 'ds-p')).title, 'Practice for both', 'the one record changed');
+      await page.waitFor(function () {
+        var r = document.querySelector('[data-goal-row="ds-p"]');
+        return !!r && /Practice for both/.test(r.textContent);
+      }, { message: 'the head\'s row shows the edit' });
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
+  await t.test('DUPLICATES: ＋ link never offers what is already here, and refuses a pick linked here in another tab — byte-identical', async () => {
+    const page = await openDups();
+    try {
+      await openGoalPage(page, 'dg-b');
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-add-link]'), true);
+      await page.waitFor(function () { return !!document.querySelector('[data-proj-add-link-picker]'); }, { message: 'the list on Teach a class' });
+      assert.deepEqual(await page.evaluate(SEL_ATTRS, '[data-proj-add-link-source]', 'data-proj-add-link-source'), ['ds-p'],
+        'not Theory (its duplicate is here) and not Lesson plans (already here)');
+      await openGoalPage(page, 'dg-c');
+      // the open list belonged to Teach a class: moving to another goal closes it
+      await page.waitFor(function () { return !document.querySelector('[data-proj-add-link-picker]') && !!document.querySelector('[data-proj-add-link]'); },
+        { message: 'the list closed on leaving the goal' });
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-add-link]'), true);
+      await page.waitFor(function () { return !!document.querySelector('[data-proj-add-link-source="ds-t"]'); }, { message: 'Theory offered on Get fit' });
+      // another tab: a duplicate of Theory under Get fit (no storage event here)
+      await page.evaluate(function () {
+        var db = JSON.parse(localStorage.getItem('track_db'));
+        db.slots[0].goals[2].children.push({ id: 'dl-ext', linkedTaskId: 'ds-t', isLink: true, isSubGoal: true });
+        localStorage.setItem('track_db', JSON.stringify(db));
+        return true;
+      });
+      const before = await page.evaluate(READ_RAW);
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-add-link-source="ds-t"]'), true);
+      await sleep(400);
+      assert.equal(await page.evaluate(READ_RAW), before, 'checked against the fresh tree: no second duplicate');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
+  await t.test('DUPLICATES: Make this the head swaps the two places — the record, its id and its page kept', async () => {
+    const page = await openDups();
+    try {
+      // reached from its goal's directory, as from the sidebar: in ITS place
+      await openGoalPage(page, 'dg-b');
+      assert.equal(await page.evaluate(HAS_SEL, '[data-proj-dup="dl-t"] [data-dup-tag="dup"]'), true, 'the directory row says duplicate');
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-dup="dl-t"]'), true);
+      await page.waitFor(function () {
+        var s = document.querySelector('[data-proj-dups] [data-dup-tag]');
+        return !!s && s.getAttribute('data-dup-tag') === 'dup';
+      }, { message: 'the directory row opened the duplicate\'s page' });
+      assert.match(await page.evaluate(CRUMBS), /Teach a class/, 'opened in the duplicate\'s place');
+      assert.deepEqual(await page.evaluate(SEL_ATTRS, '[data-proj-dup-place]', 'data-proj-dup-place'), ['head', 'dl-t'],
+        'every place it stands, the head first');
+      const record = await page.evaluate(GOAL_IN, 'ds-t');
+      const before = await page.evaluate(READ_RAW);
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-make-head]'), true);
+      await writeLanded(page, before, 'the swap');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-a'), ['dl-t', 'ds-p'], 'the old place holds the duplicate');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-b'), ['ds-l', 'ds-t'], 'and this place the record');
+      assert.deepEqual(await page.evaluate(GOAL_IN, 'ds-t'), record, 'the record itself, unchanged');
+      assert.equal((await page.evaluate(PAGE_IN, 'dp-t')).goalId, 'ds-t', 'its page still names it');
+      await page.waitFor(function () {
+        var s = document.querySelector('[data-proj-dups] [data-dup-tag]');
+        return !!s && s.getAttribute('data-dup-tag') === 'head';
+      }, { message: 'this page now shows the head' });
+      assert.match(await page.evaluate(CRUMBS), /Teach a class/, 'still in the same place');
+      assert.deepEqual(await page.evaluate(SEL_ATTRS, '[data-goal-row]', 'data-goal-row'), ['dg-a', 'ds-p', 'dg-b', 'ds-l', 'ds-t', 'dg-c'],
+        'the sidebar draws the record under Teach a class');
+      assert.equal(await page.evaluate(HAS_SEL, '[data-goal-dup="dl-t"]'), true, 'and the duplicate under Pass the exam');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
+  await t.test('DUPLICATES: remove this duplicate asks — Cancel keeps every byte; OK removes only the link', async () => {
+    const page = await openDups();
+    try {
+      await openDup(page, 'dl-t');
+      const before = await page.evaluate(READ_RAW);
+      page.rejectDialogs = true;
+      try {
+        assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-remove-dup]'), true);
+        await sleep(400);
+      } finally { page.rejectDialogs = false; }
+      assert.equal(await page.evaluate(READ_RAW), before, 'Cancel: nothing written');
+      assert.match(page.dialogs[page.dialogs.length - 1], /is not deleted/, 'the prompt says the sub-goal stays');
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-remove-dup]'), true);
+      await writeLanded(page, before, 'the duplicate removed');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-b'), ['ds-l'], 'only the link went');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'ds-t'), ['dt-1'], 'the head keeps everything');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-a'), ['ds-t', 'ds-p']);
+      await page.waitFor(function () { return !!document.querySelector('[data-proj-goal="dg-b"]'); }, { message: 'back on the goal it was in' });
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
+  await t.test('DUPLICATES: deleting the head asks — Cancel keeps every byte; OK hands it to the duplicate and deletes nothing', async () => {
+    const page = await openDups();
+    try {
+      await openGoalPage(page, 'ds-t');
+      assert.equal(await page.evaluate(function () { return document.querySelector('[data-proj-delete-goal]').getAttribute('data-proj-hand-over'); }), 'dl-t',
+        'the button names the duplicate that becomes the head');
+      const record = await page.evaluate(GOAL_IN, 'ds-t');
+      const before = await page.evaluate(READ_RAW);
+      page.rejectDialogs = true;
+      try {
+        assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-delete-goal]'), true);
+        await sleep(400);
+      } finally { page.rejectDialogs = false; }
+      assert.equal(await page.evaluate(READ_RAW), before, 'Cancel: nothing written');
+      assert.match(page.dialogs[page.dialogs.length - 1], /Nothing is deleted/);
+      assert.equal(await page.evaluate(CLICK_SEL, '[data-proj-delete-goal]'), true);
+      await writeLanded(page, before, 'the hand-over');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-a'), ['ds-p'], 'gone from where it stood');
+      assert.deepEqual(await page.evaluate(KIDS_IN, 'dg-b'), ['ds-l', 'ds-t'], 'the duplicate\'s place holds the record');
+      assert.deepEqual(await page.evaluate(GOAL_IN, 'ds-t'), record, 'with everything in it');
+      assert.equal((await page.evaluate(PAGE_IN, 'dp-t')).goalId, 'ds-t', 'its page is still attached to it');
+      assert.equal(await page.evaluate(HAS_SEL, '[data-doc-detached]'), false, 'nothing detached');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
+  await t.test('DUPLICATES: ▲ PROJECT → PROGRESSION says which place is the head and which the duplicate', async () => {
+    const page = await open('progress.html', { db: DUP_SEED(), hash: '#progression' });
+    try {
+      await page.waitFor(function () { return !!document.querySelector('[data-progression]'); }, { message: 'PROGRESSION' });
+      const before = await page.evaluate(READ_RAW);
+      assert.deepEqual(await page.evaluate(function () {
+        return Array.prototype.map.call(document.querySelectorAll('[data-progression-dup-tag]'), function (e) {
+          return [e.closest('[data-progression-goal]').getAttribute('data-progression-goal'),
+            e.closest('[data-progression-sub]').getAttribute('data-progression-sub'), e.getAttribute('data-progression-dup-tag')];
+        });
+      }), [['dg-a', 'ds-t', 'head'], ['dg-b', 'ds-t', 'dup']]);
+      assert.equal(await page.evaluate(READ_RAW), before, 'the overview writes nothing');
+      assert.deepEqual(realErrors(page), []);
+    } finally { await page.close(); }
+  });
+
   await t.test('PROJECTS: ⠿ onto a goal with work files it as Progress does — a "default" sub-goal, flags travelling', async () => {
     const page = await openProjects();
     const before = await page.evaluate(READ_RAW);

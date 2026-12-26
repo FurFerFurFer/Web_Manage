@@ -15,7 +15,7 @@
   <script src="scripts/milestone-core.js?v=4"></script>
   <script src="scripts/kolb-core.js?v=2"></script>
   <script src="scripts/review-core.js?v=1"></script>
-  <script src="scripts/goal-core.js?v=1"></script>
+  <script src="scripts/goal-core.js?v=3"></script>
   <script src="scripts/mm-tree-core.js?v=3"></script>
   <script src="scripts/project-core.js?v=2"></script>
   <script src="scripts/strat-core.js?v=2"></script>
@@ -3611,7 +3611,7 @@
        cannot show different numbers: a goal's PROGRESSION panel puts it in a
        plain row, and ▲ PROJECT → PROGRESSION in a link to the sub-goal's page
        in Documentations → Projects. */
-    function SubGoalProgress({ sg, goalColor, goals, mms, sirDoneMap }) {
+    function SubGoalProgress({ sg, goalColor, goals, mms, sirDoneMap, tag }) {
       const rS = 28, circS = 2 * Math.PI * rS;
       const sp = countProgress(sg, goals ? id => findNode(goals, id) : null);
       const spPct = sp.total ? Math.round(sp.done / sp.total * 100) : 0;
@@ -3635,7 +3635,14 @@
             </div>
           </div>
           <div className="flex flex-col gap-1 flex-1 min-w-0">
-            <span className="text-xs font-semibold text-gray-200 truncate">{sg.title}</span>
+            {tag ? (
+              // the overview's head / duplicate word, beside the title so the
+              // bar below keeps the width every other row's has
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-semibold text-gray-200 truncate">{sg.title}</span>
+                {tag}
+              </div>
+            ) : <span className="text-xs font-semibold text-gray-200 truncate">{sg.title}</span>}
             <div className="flex items-center gap-3 flex-wrap">
               <span data-subgoal-tasks={sg.id} className="text-[10px] font-mono text-gray-500 tabular-nums">{sp.done}/{sp.total} tasks</span>
               {sgMm.total > 0 && (
@@ -3723,13 +3730,29 @@
                 </a>
                 {subs.length > 0 ? (
                   <div className="flex flex-col gap-2 px-4 pb-4 pt-1">
-                    {subs.map((sg, i) => (
-                      <a key={sg.id + ':' + i} href={projectsHref(sg.id)} data-progression-sub={sg.id}
-                        title="Open this sub-goal's page in Documentations → Projects"
-                        className="flex items-center gap-4 px-3 py-2.5 rounded-xl bg-gray-900/40 hover:bg-gray-800/60 transition-colors">
-                        <SubGoalProgress sg={sg} goalColor={color} goals={list} mms={mms} sirDoneMap={sirDoneMap} />
-                      </a>
-                    ))}
+                    {subs.map((sg, i) => {
+                      /* A duplicated sub-goal says which place is which, as in
+                         Projects: a link here is a DUPLICATE of it, and the
+                         record itself, duplicated elsewhere, is its HEAD. */
+                      const dup = (g.children || []).some(c => c && c.isLink && c.isSubGoal && c.linkedTaskId === sg.id);
+                      const head = !dup && TrackGoals.copiesOf(list, sg.id).length > 0;
+                      return (
+                        <a key={sg.id + ':' + i} href={projectsHref(sg.id)} data-progression-sub={sg.id}
+                          title="Open this sub-goal's page in Documentations → Projects"
+                          className="flex items-center gap-4 px-3 py-2.5 rounded-xl bg-gray-900/40 hover:bg-gray-800/60 transition-colors">
+                          <SubGoalProgress sg={sg} goalColor={color} goals={list} mms={mms} sirDoneMap={sirDoneMap}
+                            tag={(dup || head) && (
+                              <span data-progression-dup-tag={dup ? 'dup' : 'head'}
+                                title={dup ? 'A duplicate: the same sub-goal as its head under another goal'
+                                           : 'The head: this sub-goal also appears under another goal as a duplicate'}
+                                className={'flex-shrink-0 rounded border border-gray-700 px-1 text-[10px] font-normal leading-4 '
+                                  + (dup ? 'text-sky-400' : 'text-violet-300')}>
+                                {dup ? 'duplicate' : 'head'}
+                              </span>
+                            )} />
+                        </a>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div data-progression-nosubs={g.id} className="px-4 pb-3 text-[10px] text-gray-600 italic">No sub-goals.</div>

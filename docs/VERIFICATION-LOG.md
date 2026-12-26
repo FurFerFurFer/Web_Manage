@@ -6489,6 +6489,68 @@ with LATEST PREDICTION under it.
 - **Not verified:** a real iPad or phone, Safari, MG → TIMELINE's pinned card in a browser (it
   needs a hover or pin on the timeline; changed by code and checked by reading only).
 
+## 2026-12-15 — Duplicated sub-goals: one sub-goal under several goals, with a head
+
+The user's request: "link subgoals in ultimate goals allowing subgoal to be duplicated for the
+organization's sake but those duplicates are linked with a clear head, all duplicates are still
+equally editable". A duplicate is the linked sub-goal Progress already stored; nothing migrated.
+Rules in `docs/contracts/documentations.md`; the record in README and NOTES, Proposal 26.
+
+- **Offline.** `goal-core.test.js` 96 of 96: seven new cases for `copiesOf`, `copyTargets`,
+  `makeHead` (swap, undo, five refusals), `deleteGoalPlacement` (hand-over, an ultimate goal
+  handed to a sub-goal place, and equal to `deleteNode` with no duplicate). The first run failed
+  three cases on the test fixture itself (links built without the preserved unknown keys, and an
+  `isSubGoal: undefined` compared with an absent key); fixed in the test, not the module.
+- **Browser, six `DUPLICATES:` cases**, each run against a doctored copy in a scratch tree
+  (top-level symlinks plus the one copied file; `scripts/` copied for real when the file was in
+  it; the tree's repository files md5-identical afterwards). A `remove this duplicate` that
+  deletes the record — only the remove case failed. The picker without its fresh re-check — only
+  the other-tab case. `deleteGoalPlacement` as a plain delete — only the hand-over case.
+  `openGoal` dropping the place — the three cases that open a duplicate (duplicate-to, make-head,
+  remove), as designed: they share the place. PROGRESSION never seeing a duplicate — only its case.
+  `makeHead` a no-op — only the make-head case. The directory row dropping its place — only the
+  make-head case, where that row is clicked. The real tree passed all six.
+- **Screens, inspected by eye** (scratch harness, synthetic seed, headless Chrome): before — a
+  linked sub-goal drawn as a `↗` box in the sidebar, opening its head's path, and PROGRESSION
+  listing it under both goals unmarked; after — `head` / `duplicate` labels, the places panel, the
+  picker, and the delete line's wording, at 1440×900 and 390×844, Grit and Night, no page errors.
+  One fix from the first look: PROGRESSION's label first sat at the row's end and shortened that
+  row's bar; it now sits beside the title.
+- **The full run.** `node tests/run.js` passed **all 43 suites**, 703 of 703 main browser cases,
+  0 failed, cancelled, skipped or todo; 16:42–16:58 Bangkok time on the charger, no suspend in the
+  journal, every `.html`, `.js` and `.css` outside `World/` md5-identical before and after, HEAD
+  `a59de9b` at both ends. All scripts passed `node --check`; `git diff --check` was clean.
+- **Not verified:** real touch hardware, Safari, the live Firebase project; the hidden goal
+  tree's own delete of a head (unchanged, still `deleteNode` — NOTES, Proposal 26).
+
+## 2026-12-15 (evening) — Duplicated sub-goals: `＋ link` replaces `⧉ duplicate to…`
+
+The user, on seeing the feature: "just use link as a plus button". A duplicate is now made from
+the place it goes — `＋ link` beside `＋ sub-goal` on every goal's page — instead of pushed from
+the sub-goal's own page. New `goal-core.js` reader `linkSources` (`copyTargets` asked from the
+place); `goal-core.js?v=3`. The earlier entry above stays as it was recorded.
+
+- **Offline.** `goal-core.test.js` 97 of 97. The new case first failed on its own expectation:
+  it offered gym under Theory, but gym holds a duplicate of Theory, so that link would loop;
+  the module was right and the expectation was corrected. The case also asserts that
+  `linkSources` and `copyTargets` agree for every place × sub-goal pair of its fixture. Against
+  a doctored `linkSources` offering every sub-goal (scratch tree, `scripts/` and `tests/`
+  copied for real), only that case failed.
+- **Browser.** The two cases that drove `⧉ duplicate to…` now drive `＋ link`; the other four
+  are unchanged. Doctored copies: the pick without its fresh re-check, and `linkSources`
+  offering every sub-goal — each failed only the `＋ link … refuses a pick linked here in another
+  tab` case (one fails its byte-identical step, the other its offered list; read from the code,
+  not from the failure messages). All 32 `PROJECTS:` and 6 `DUPLICATES:` cases passed on the
+  real tree.
+- **Screens, inspected by eye:** the plus row with `＋ link` and its open list, at 1440×900 and
+  390×844, no page errors. One fix: the long "remove from here — …" line was centred on a phone;
+  it is left-aligned now.
+- **The full run.** `node tests/run.js` passed **all 43 suites**, 703 of 703 main browser cases,
+  0 failed, cancelled, skipped or todo; 21:06–21:23 Bangkok time on the charger, no suspend in the
+  journal, every `.html`, `.js` and `.css` outside `World/` md5-identical before and after, HEAD
+  `a59de9b` at both ends. All scripts passed `node --check`; `git diff --check` was clean.
+- **Not verified:** real touch hardware, Safari, the live Firebase project.
+
 ## 2026-12-18 — Integrated mind maps, protected root and leaf subgoal links
 
 - **Before implementation**, the tree cases allowed the proposed parent of the heading
@@ -6569,3 +6631,23 @@ with LATEST PREDICTION under it.
 - **Not exercised.** Real Apple Pencil and palm rejection, Safari, the camera and
   system share sheet, print quality, live Drive and Firebase, and sustained editing
   of large photo-heavy notebooks across devices.
+
+## 2026-12-26 — Duplicated sub-goals, tested again on the live version
+
+The feature of 2026-12-15 was finished but never published. The pushes of 2026-12-18 and 2026-12-19 left
+it out on purpose, so it had never run together with Integrated mind maps and the FILES Canvas.
+
+- **What ran.** A copy of `207cfe9`, the live version, plus only this feature's five files:
+  `documentations.html`, `progress.html`, `scripts/goal-core.js`, `tests/browser.test.js` and
+  `tests/goal-core.test.js`. No other chat's work and nothing from `World/`.
+- **Result.** `node tests/run.js` passed all 44 suites, 11:04–11:21 Bangkok time on the charger, with
+  browser plans of 4, 718, 18 and 9. Nothing failed, was cancelled or skipped. Every file in
+  the copy was md5-identical before and after. All scripts passed `node --check`.
+- **Screens, inspected by eye** at 1440×900, 820×1180 and 390×844 with made-up goals, the last two as touch
+  screens: `＋ link` with its list, then the linked sub-goal's page with its places. No page errors. On touch
+  a goal in the sidebar opens on the second tap, as before this feature.
+- **Going back is safe.** In a scratch script with made-up goals, `207cfe9` alone opened goals that this feature had
+  linked and whose head it had swapped. Both pages drew them with no page errors and nothing was lost.
+  `progress.html#progress` added only empty `children`, `toLearn`, `milestones` and `mmTargets`, which it already
+  does to any node without them. After that, the duplicate was still marked and swapping the head back worked.
+- **Not verified.** Real touch hardware, Safari and the live Firebase project.

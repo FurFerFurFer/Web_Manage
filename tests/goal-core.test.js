@@ -844,8 +844,11 @@ function preservesUnknown(before, after) {
 }
 
 // Added after the extraction, each pinned below against the inline code it
-// replaced: the date input's commit test and its one-bound period move.
-const ADDED = ['isMilestoneDay', 'periodWithDay'];
+// replaced: the date input's commit test and its one-bound period move. Then
+// the duplicated sub-goals (2026-12-15), new rules with no inline original,
+// pinned by their own cases at the end of this file.
+const ADDED = ['isMilestoneDay', 'periodWithDay',
+  'copiesOf', 'nextHeadOf', 'copyTargets', 'linkSources', 'makeHead', 'deleteGoalPlacement'];
 
 test('exports exactly the requested functions and the two calendar bounds', () => {
   assert.deepEqual(Object.keys(G).sort(), [...Object.keys(OLD), ...ADDED, 'MILESTONE_CAL_START', 'MILESTONE_CAL_END'].sort());
@@ -1264,4 +1267,149 @@ test('periodWithDay moves the other bound exactly as the inline handler did', ()
     { startDate: '2026-03-20', endDate: '2026-03-20' }, 'a start past the end drags the end');
   assert.deepEqual(G.periodWithDay(null, 'end', '2026-03-10'), { startDate: null, endDate: '2026-03-10' },
     'total on a missing milestone');
+});
+
+// ── duplicated sub-goals (2026-12-15) ───────────────────────────────────────
+/* A duplicate is a linked sub-goal; its head is the record it names. Two
+   ultimate goals, "Theory" under the first with a duplicate under the second
+   and one under a sub-goal of the third. `dup` builds the link the way
+   addLinkedSubGoal stores it. */
+const dup = (id, headId) => link(id, headId, { isSubGoal: true });
+function dupTree() {
+  return [
+    node('exam', { children: [
+      node('theory', { isSubGoal: true, children: [node('read'), node('inner', { isSubGoal: true })] }),
+      node('practice', { isSubGoal: true }),
+    ] }),
+    node('teach', { children: [node('plans', { isSubGoal: true }), dup('d-teach', 'theory')] }),
+    node('fit', { children: [node('run'), node('gym', { isSubGoal: true, children: [dup('d-gym', 'theory')] })] }),
+  ];
+}
+const ids = nodes => nodes.map(n => n.id);
+
+test('DUPLICATES: copiesOf lists every linked sub-goal naming the head, in goal order, and never enters a link', () => {
+  const g = dupTree();
+  assert.deepEqual(ids(G.copiesOf(g, 'theory')), ['d-teach', 'd-gym']);
+  assert.deepEqual(G.copiesOf(g, 'practice'), [], 'a sub-goal nobody duplicated');
+  assert.deepEqual(G.copiesOf(g, null), []);
+  const withTaskLink = [...g, node('x', { children: [link('task-link', 'theory')] })];
+  assert.deepEqual(ids(G.copiesOf(withTaskLink, 'theory')), ['d-teach', 'd-gym'], 'a linked TASK is not a duplicate');
+  const inLink = [node('y', { children: [{ ...dup('d-y', 'practice'), children: [dup('hidden', 'theory')] }] })];
+  assert.deepEqual(G.copiesOf(inLink, 'theory'), [], 'a link owns no children: they are never read');
+});
+
+test('DUPLICATES: copyTargets offers every other goal and sub-goal, never itself, inside itself, a loop, or a place that holds it', () => {
+  const g = dupTree();
+  assert.deepEqual(G.copyTargets(g, 'theory').map(t => [t.id, t.depth]),
+    [['practice', 1], ['plans', 1], ['fit', 0]],
+    'not exam (holds the head), theory or inner (itself and inside it), teach or gym (each holds a duplicate)');
+  assert.deepEqual(G.copyTargets(g, 'theory')[2], { id: 'fit', title: 'Task fit', depth: 0 });
+  assert.equal(G.copyTargets(g, 'practice').some(t => t.id === 'exam'), false, 'not its own parent');
+  assert.equal(G.copyTargets(g, 'practice').some(t => t.id === 'teach'), true);
+  // a place reached from the goal through a link would loop: inner links back
+  // to teach, so teach is inside theory as far as a walk is concerned
+  const looped = dupTree();
+  looped[0].children[0].children[1].children = [dup('back', 'plans')];
+  assert.equal(G.copyTargets(looped, 'theory').some(t => t.id === 'plans'), false, 'linkWouldLoop is the one loop test');
+  // tasks and milestone blocks are not places, and their insides are not walked
+  const blocks = [node('a', { children: [block('b1', 'ms1', [node('t-in')]), node('sub', { isSubGoal: true })] }), node('z')];
+  assert.deepEqual(ids(G.copyTargets(blocks, 'z')), ['a', 'sub']);
+  assert.deepEqual(G.copyTargets(g, 'missing'), []);
+  assert.deepEqual(G.copyTargets(g, 'd-teach'), [], 'a duplicate is not duplicated; its head is');
+});
+
+test('DUPLICATES: makeHead swaps the head and a duplicate, ids kept, every other node untouched, and undoes itself', () => {
+  const g = freeze(dupTree());
+  const before = structuredClone(g);
+  const swapped = G.makeHead(g, 'd-teach');
+  assert.deepEqual(g, before, 'does not mutate its input');
+  assert.deepEqual(ids(G.findNode(swapped, 'teach').children), ['plans', 'theory'], 'the record stands where the duplicate stood');
+  assert.deepEqual(ids(G.findNode(swapped, 'exam').children), ['d-teach', 'practice'], 'the link stands where the head stood');
+  assert.equal(G.findNode(swapped, 'theory'), G.findNode(g, 'theory'), 'the record itself is not rebuilt');
+  assert.equal(G.findNode(swapped, 'd-teach'), G.findNode(g, 'd-teach'));
+  assert.equal(swapped[2], g[2], 'a goal the swap does not pass through is the same object');
+  assert.deepEqual(ids(G.copiesOf(swapped, 'theory')), ['d-teach', 'd-gym'], 'both duplicates still name the head');
+  assert.deepEqual(G.makeHead(swapped, 'd-teach'), before, 'the same call on the link in the old place undoes it');
+  preservesUnknown(g, swapped);
+});
+
+test('DUPLICATES: makeHead refuses what it cannot swap, returning its input', () => {
+  const g = dupTree();
+  assert.equal(G.makeHead(g, 'missing'), g);
+  assert.equal(G.makeHead(g, 'theory'), g, 'not a link');
+  const taskLink = [node('a', { children: [node('s', { isSubGoal: true }), link('l', 's')] })];
+  assert.equal(G.makeHead(taskLink, 'l'), taskLink, 'a linked task is not a duplicate');
+  const top = [node('top'), node('b', { children: [dup('d-top', 'top')] })];
+  assert.equal(G.makeHead(top, 'd-top'), top, 'an ultimate goal\'s place cannot hold a link');
+  const selfInside = [node('a', { children: [node('s', { isSubGoal: true, children: [dup('d-in', 's')] })] })];
+  assert.equal(G.makeHead(selfInside, 'd-in'), selfInside, 'a duplicate inside its own head');
+  const twice = [...dupTree(), node('dupe', { children: [node('theory', { isSubGoal: true })] })];
+  assert.equal(G.makeHead(twice, 'd-teach'), twice, 'a head id held twice is not guessed at');
+  assert.equal(G.makeHead([...dupTree(), node('again', { children: [dup('d-teach', 'practice')] })], 'd-teach').length, 4,
+    'a link id held twice is refused too');
+  const orphan = [node('a', { children: [dup('d-gone', 'gone')] })];
+  assert.equal(G.makeHead(orphan, 'd-gone'), orphan, 'a duplicate whose head is gone');
+});
+
+test('DUPLICATES: deleting a head hands it to the first duplicate outside it — nothing is deleted', () => {
+  const g = freeze(dupTree());
+  assert.equal(G.nextHeadOf(g, 'theory').id, 'd-teach');
+  const next = G.deleteGoalPlacement(g, 'theory');
+  assert.deepEqual(ids(G.findNode(next, 'exam').children), ['practice'], 'gone from where it stood');
+  assert.deepEqual(ids(G.findNode(next, 'teach').children), ['plans', 'theory'], 'the duplicate became the head');
+  assert.equal(G.findNode(next, 'theory'), G.findNode(g, 'theory'), 'the record, unchanged, with everything in it');
+  assert.deepEqual(ids(G.copiesOf(next, 'theory')), ['d-gym'], 'the other duplicate still names it');
+  const records = gs => G.flattenAll(gs).filter(n => !n.isLink).map(n => n.id).sort();
+  assert.deepEqual(records(next), records(g), 'every record survives');
+  preservesUnknown(g, next);
+});
+
+test('DUPLICATES: an ultimate goal handed to its duplicate becomes a sub-goal there', () => {
+  const g = [node('top', { children: [node('t')] }), node('b', { children: [dup('d-top', 'top')] })];
+  const next = G.deleteGoalPlacement(g, 'top');
+  assert.deepEqual(ids(next), ['b']);
+  const moved = G.findNode(next, 'top');
+  assert.equal(moved.isSubGoal, true);
+  assert.deepEqual(ids(moved.children), ['t']);
+  const { isSubGoal, ...rest } = moved;
+  assert.equal(Object.hasOwn(g[0], 'isSubGoal'), false);
+  assert.deepEqual(rest, g[0], 'a spread: only isSubGoal is added');
+});
+
+test('DUPLICATES: with no duplicate outside it, deleting is deleteNode as before', () => {
+  const g = dupTree();
+  assert.deepEqual(G.deleteGoalPlacement(g, 'practice'), G.deleteNode(g, 'practice'), 'a sub-goal nobody duplicated');
+  assert.deepEqual(G.deleteGoalPlacement(g, 'read'), G.deleteNode(g, 'read'), 'a task');
+  assert.deepEqual(G.deleteGoalPlacement(g, 'd-teach'), G.deleteNode(g, 'd-teach'), 'a duplicate itself: only the link goes');
+  const selfInside = [node('a', { children: [node('s', { isSubGoal: true, children: [dup('d-in', 's')] })] })];
+  assert.equal(G.nextHeadOf(selfInside, 's'), null, 'a duplicate inside its own head goes with it');
+  assert.deepEqual(G.deleteGoalPlacement(selfInside, 's'), G.deleteNode(selfInside, 's'));
+  const twice = [...dupTree(), node('dupe', { children: [node('theory', { isSubGoal: true })] })];
+  assert.equal(G.deleteGoalPlacement(twice, 'theory'), twice, 'an id held twice is refused, not guessed at');
+});
+
+test('DUPLICATES: linkSources is copyTargets asked from the place — every sub-goal that may be linked there', () => {
+  const g = dupTree();
+  const before = JSON.stringify(g);
+  assert.deepEqual(ids(G.linkSources(g, 'teach')), ['inner', 'practice', 'gym'],
+    'never Theory (teach holds its duplicate) or Lesson plans (already there); a nested sub-goal is offered');
+  assert.deepEqual(ids(G.linkSources(g, 'gym')), ['inner', 'practice', 'plans'], 'never itself, never Theory (held as d-gym)');
+  assert.deepEqual(ids(G.linkSources(g, 'theory')), ['practice', 'plans'],
+    'never its own sub-goal, and never gym: gym holds a duplicate of Theory, so it would loop (linkWouldLoop)');
+  assert.deepEqual(G.linkSources(g, 'read'), [], 'a task is not a place');
+  assert.deepEqual(G.linkSources(g, 'missing'), []);
+  assert.deepEqual(G.linkSources(g, null), []);
+  assert.deepEqual(G.linkSources(null, 'teach'), []);
+  // one definition: for every place and every sub-goal, the two ends agree
+  const places = ['exam', 'theory', 'inner', 'practice', 'teach', 'plans', 'fit', 'gym', 'read', 'run'];
+  for (const p of places) {
+    for (const s of ['theory', 'inner', 'practice', 'plans', 'gym']) {
+      assert.equal(ids(G.linkSources(g, p)).includes(s), G.copyTargets(g, s).some(t => t.id === p), s + ' under ' + p);
+    }
+  }
+  assert.equal(JSON.stringify(g), before, 'reads only');
+  // an ultimate goal is never offered, even one carrying a stray isSubGoal
+  const h = [node('a', { isSubGoal: true }), node('b', { children: [node('bs', { isSubGoal: true })] })];
+  assert.deepEqual(ids(G.linkSources(h, 'b')), [], 'a top-level node is a goal, not a sub-goal to link');
+  assert.deepEqual(ids(G.linkSources(h, 'a')), ['bs']);
 });
