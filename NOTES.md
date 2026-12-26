@@ -1374,6 +1374,9 @@ these is authorized.
   sub-goal delete calls `deleteNode`, so deleting a head there leaves its duplicates drawn as
   "linked goal removed" rows. Switching that call to `TrackGoals.deleteGoalPlacement` (with the
   Projects prompt's wording) would make both pages agree; it is the tree's last word on duplicates.
+  **Tried on 2026-12-26:** one press on `↗ Goal tree` opens it. There `×` on a goal or sub-goal with something in it
+  does nothing: the window it asks for is only drawn in task rows (`pendingDelete`). That is older than duplicates
+  (same in `207cfe9`). So only an empty sub-goal can be deleted there, after “Delete …?”. It then goes from every goal.
 - **A duplicate can be put under a goal that holds tasks and no sub-goals.** The picker follows the
   tree's existing `^ link` here, which allows it, so such a goal ends up with tasks beside a
   sub-goal — a shape Progress normally avoids with its `original`/`default` sub-goal. Whether a
