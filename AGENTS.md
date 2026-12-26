@@ -35,6 +35,7 @@ Read these files before substantial work:
 | `docs/contracts/*.md` | The rules for each feature's stored keys, one file per area. Mandatory, read on demand: the "Feature contracts" index below says which file to read before touching what |
 | `docs/ARCHITECTURE.md` | The full file table: every file's exact responsibility, and the current `?v=` values |
 | `docs/TESTING-LESSONS.md` | The durable testing rules, and the run-time history. Mandatory before test work |
+| `docs/PUBLISHING.md` | Publishing without asking: when and how. Mandatory before a commit |
 
 Keep their responsibilities separate:
 
@@ -46,12 +47,10 @@ Keep their responsibilities separate:
   remove the completed proposal or completed portion from `NOTES.md`.
 - Do not put general product descriptions in AGENTS unless they affect how work must be performed.
 - **Verification evidence goes in `docs/VERIFICATION-LOG.md`, never in `AGENTS.md`.** Append
-  a new entry there. The log once filled two thirds of this file, which is why it moved.
+  a new entry there.
 - **A feature's rules go in `docs/contracts/`, never in `AGENTS.md`.** This file is loaded
   into every session and must stay **under 40,000 characters** (`wc -m AGENTS.md`), the
-  size at which Claude Code warns that the file is too large. It reached 174KB on
-  2026-11-10 because every shipped feature appended its own "N rules follow" block to
-  "Current Data Contract". So: a new or changed feature rule is written into that feature's contract
+  size at which Claude Code warns that the file is too large. A new or changed feature rule is written into that feature's contract
   file (a new area gets a new file and ONE row in the "Feature contracts" index); a new
   testing lesson goes in `docs/TESTING-LESSONS.md`; a file's responsibility goes in
   `docs/ARCHITECTURE.md`. `AGENTS.md` changes only for a rule that applies to EVERY task —
@@ -651,33 +650,21 @@ Confirm:
 - Checks applicable to the change passed.
 - Unrun checks are explicitly identified.
 
-Report the outcome first, then summarize changes and verification.
+Publish it, or say why not. Report the outcome first, then summarize changes and verification.
 
 ## Git Safety
 
 Read-only Git commands are allowed for normal inspection.
 
-Do not perform any of the following without explicit user approval at the point of action:
+**Publish without asking (user decision, 2026-12-26).** When a change they asked for is finished and its checks pass, commit and push it yourself, by [`docs/PUBLISHING.md`](docs/PUBLISHING.md). Only your own changes go out. Still ask right before publishing:
 
-- `git commit`
-- `git reset`
-- `git restore`
-- `git checkout`
-- `git switch`
-- `git clean`
-- `git merge`
-- `git rebase`
-- branch, tag, stash, worktree, remote, or history changes
+- anything in `World/`, or another chat's work;
+- a change to how saved study data is stored, loaded, moved, merged, imported, exported or deleted;
+- sign-in, Firebase, `firestore.rules` or sync.
 
-Never use broad commands such as:
+Ask right before any `git reset`, `restore`, `checkout`, `switch`, `clean`, `merge`, `rebase`, or branch, tag, stash, worktree, remote or history change. Never force a push or run a broad command such as `git restore *`, even where a local setting allows it.
 
-```bash
-git restore *
-```
-
-The local Claude settings previously authorized this pattern, but project work must still treat it as destructive.
-
-Staging with `git add` is reversible, but do not stage unless it is useful to the requested workflow. Never imply an untracked file is part of a commit.
+`git add` is reversible, but stage only what the workflow needs, by name. Never imply an untracked file is part of a commit.
 
 ## Dependencies, Network, and External Systems
 
@@ -686,14 +673,13 @@ Ask for explicit approval immediately before:
 - Installing or upgrading dependencies.
 - Adding a build tool that requires package installation.
 - Downloading and executing code.
-- Modifying Firebase, hosting, GitHub, or another external service.
-- Deploying.
+- Modifying Firebase, hosting, GitHub or another external service, or deploying, except publishing as above.
 - Changing Firestore rules in the live project.
 - Writing outside the repository.
 
 Read-only inspection and local verification are allowed when within the environment's permissions.
 
-Do not treat a feature request as authorization to deploy or modify cloud state.
+Do not treat a feature request as authorization to modify cloud state, or to deploy in any other way.
 
 ## File and Directory Safety
 
@@ -708,10 +694,7 @@ Do not treat a feature request as authorization to deploy or modify cloud state.
 
 ## Current Verification Baseline
 
-The evidence record moved to [`docs/VERIFICATION-LOG.md`](docs/VERIFICATION-LOG.md) on
-2026-09-12 — 32 dated entries, verbatim, nothing deleted. It had grown to 174KB inside a
-file that is loaded into every agent session, including sessions that never touch the code
-it describes. **Read it when you need it**: to audit what was verified and when, to pick up
+The evidence record is [`docs/VERIFICATION-LOG.md`](docs/VERIFICATION-LOG.md). **Read it when you need it**: to audit what was verified and when, to pick up
 work in an area whose entry records a defect or a known gap, or to check whether something
 is covered by a test or only by code reading. A new entry is appended there, not here.
 
@@ -728,8 +711,7 @@ environment, not a backlog.
 
 ## Testing Lessons
 
-The durable rules the verification log taught are in **`docs/TESTING-LESSONS.md`**, moved
-there word for word on 2026-11-10 and still mandatory. **Read it before writing or changing
+The durable testing rules are in **`docs/TESTING-LESSONS.md`**, and they are mandatory. **Read it before writing or changing
 a test case, before building a fail-first baseline, before a long run, and whenever a run
 fails in a way you do not understand.** The ones that must never be out of mind:
 

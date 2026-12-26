@@ -39,6 +39,7 @@ The code is operational. Verification is syntax checking, the committed suite, a
 | [`docs/contracts/`](docs/contracts/) | The rules for each feature's stored keys, one file per area; `AGENTS.md` indexes them |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | The full file table: every file's exact responsibility and its `?v=` value |
 | [`docs/TESTING-LESSONS.md`](docs/TESTING-LESSONS.md) | The durable testing rules and the suite's run-time history |
+| [`docs/PUBLISHING.md`](docs/PUBLISHING.md) | When Claude and Codex publish the site without asking, and the steps |
 | [`World/AGENTS.md`](World/AGENTS.md) | Mandatory rules for the Track World game project, which lives entirely in `World/` |
 | [`World/README.md`](World/README.md) | The separate synthetic Track World demo, local run/test commands and evidence limits |
 | [`World/NOTES.md`](World/NOTES.md) | Unfinished game proof gates and future work |
@@ -3158,11 +3159,11 @@ Confirm:
 - No real credentials or private user data were added.
 - Documentation describes the correct category of information.
 
-### 8. Commit only when explicitly requested
+### 8. Publish once the checks pass
 
-Normal implementation work does not automatically authorize a commit, branch change, merge, tag, reset, restore, or other Git-history operation.
+Claude and Codex commit and push a finished, checked change themselves (the user, 2026-12-26). [Publishing Track](docs/PUBLISHING.md) has the limits and the steps. `World/`, saved study data, sign-in and the cloud still need the user's OK first. So does every other Git-history operation, like a branch change, merge, tag, reset or restore.
 
-When a commit is requested, prefer a behavioral message:
+Prefer a behavioral message:
 
 ```text
 fix(import): preserve calendar notes during slot restore

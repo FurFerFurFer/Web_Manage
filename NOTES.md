@@ -1083,6 +1083,9 @@ Built on 2026-11-05 (README, "Floating notes" → Kolbs). None of these is autho
   A per-record revision check (Proposal 4) would catch it.
 - **A draft's mind map can stop being Procedural.** `Done` then refuses and says so; nothing
   tells the user earlier, and the list does not mark such a draft.
+- **Turned down by the user on 2026-11-30 (“5 absolutely no”):** a `✎ Kolb` button on the
+  Schedule's MG practice blocks, and a `no Kolb` mark on a practice day without one. Don't offer
+  a Kolb button, reminder or mark on practice blocks again.
 
 ## Proposal 20: Note to self Follow-ups
 
@@ -1261,6 +1264,9 @@ authorized.
   Until then the tree opens at `progress.html#progress` and from a goal page's `↗ Goal tree` and
   `edit ↗`. Whether anything else lives only there was checked for those four and not proven
   exhaustive: before deleting the tree, walk every control `GoalTabsPanel` draws against Projects.
+- **A goal's title cuts off the bottom of letters like “y”** in Documentations → Projects. Claude saw it on this laptop
+  at desktop, iPad and phone size (2026-12-26). The live version has it too. Not checked on a real iPad, which uses
+  another font.
 - **The hour in view after ★ CALENDAR was measured in headless Chrome only.** Chrome keeps a hidden
   node's `scrollTop`, so nothing in the page restores it. If another engine — Firefox, an iPad's
   Safari — shows the top of the day after a look at the calendar, the fix is the phone pane's
@@ -1472,6 +1478,9 @@ The book works and is documented in README ("Floating notes"). These are its ope
 - **Every day is written in the same ink.** Days in visibly different inks — fresher,
   browner, greyer, as a real journal kept over months would show — is an idea, not built. It
   would be a few `--jr-*` tokens, chosen per day by `TrackJourney.marks`.
+- **Rolled back by the user on 2026-10-24:** a third pass on the lettering (more hand wobble and pressure, ink that
+  fades within a letter, tighter words). They kept the second pass, pushed as `2ca116d`. Don't build the third pass
+  again unless they ask. The title stays exactly as they typed it, “FIn” included.
 - **The book cannot be printed or exported.** A printed Journey — title page first, one
   day per fresh page — would reuse the cutter at the paper's size. It is not built;
   `#nw-journey` is hidden by the Documentations print rules.

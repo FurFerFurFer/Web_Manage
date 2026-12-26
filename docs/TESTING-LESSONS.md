@@ -201,6 +201,8 @@ to a past one. Each cost this project real time at least once.
 
 ### This machine
 
+- **The user's iPad and iPhone open the published site, not this laptop.** They can't check a
+  local change there. [Publish first](PUBLISHING.md), then ask for the check (2026-12-04).
 - **Read `pcpu`, `time` and `/proc/loadavg`, never the process count.** Orphaned Chrome and
   node processes at 0% CPU look exactly like heavy contention; 20-41 of them have cost an
   hour of waiting when the real cause was GNOME's `tracker-extract` at 50-78%. Skip `ps`'s
