@@ -701,7 +701,7 @@ is covered by a test or only by code reading. A new entry is appended there, not
 What a passing run looks like, as of 2026-12-26: `node tests/run.js`, **44 suites** —
 `calendar-core`, `schema`, `notes-core` and `note-to-self-core` swept under five timezones
 with identical results, twenty more offline suites once each, then **4 synthetic Firebase
-conflict cases**, **718 main browser**, **18 search** and **9 same-page subtests** in headless Chrome.
+conflict cases**, **720 main browser**, **18 search** and **9 same-page subtests** in headless Chrome.
 The whole run took 21 to 61 minutes before the compiled-page cache, 16 to 17 after it; per-suite counts and the measured timings are in
 `docs/TESTING-LESSONS.md` ("Baseline and run-time history").
 

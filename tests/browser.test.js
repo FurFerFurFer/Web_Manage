@@ -14261,6 +14261,91 @@ test('browser suites', skipUnlessChrome, async t => {
     await page.close();
   });
 
+  /* Fixed 2026-12-26: saving ANY edit of an older Kolb put that Kolb's level on
+     its mind map, so a typo fixed in an old reflection took the "LV" badge back
+     to that day. A saved Kolb has two doors, the widget and the KOLB tab's SAVE
+     CHANGES, and each is tried on the older Kolb first, then on the newest,
+     where the badge does follow. */
+  const LEVEL_SEED = () => KOLB_SEED({
+    mms: [F.mm(16, 'Procedural Theta', { type: '2', ksStage: '1', rating: 6 })],
+    kolbs: [F.kolb(301, '2026-03-05', { mmId: 16, experience: 'the old one, mispelled', level: '3' }),
+      F.kolb(302, '2026-03-10', { mmId: 16, experience: 'the newest one', level: '6' })],
+    mgChanges: [], sessions: [], kolbDrafts: []
+  });
+  // What the badge reads from, and the two Kolbs' own words and levels.
+  const K_LEVELS = function () {
+    var s = JSON.parse(localStorage.getItem('track_db') || '{}').slots[0];
+    var of = function (id) { return s.kolbs.filter(function (k) { return k.id === id; })[0]; };
+    return { theta: s.mms.filter(function (m) { return m.id === 16; })[0].rating,
+      old: [of(301).experience, of(301).level], newest: [of(302).experience, of(302).level] };
+  };
+
+  await t.test('KOLBS: an edit of an older Kolb in the widget leaves the mind map\'s level alone; the newest one\'s level sets it', async () => {
+    const page = await openKolbs('index.html', LEVEL_SEED());
+    await openKolbRow(page, 'kolb:301');
+    let raw = await page.evaluate(K_RAW);
+    await page.evaluate(K_TYPE, '[data-nw-kolb-field="experience"]', 'the old one, spelled right');
+    await kLanded(page, raw, 'the typo landing');
+    assert.deepEqual(await page.evaluate(K_LEVELS), { theta: 6,
+      old: ['the old one, spelled right', '3'], newest: ['the newest one', '6'] }, 'a typo in the older Kolb');
+
+    raw = await page.evaluate(K_RAW);
+    await page.evaluate(K_CLICK, '[data-nw-kolb-level="4"]');
+    await kLanded(page, raw, 'the older Kolb\'s level landing');
+    assert.deepEqual(await page.evaluate(K_LEVELS), { theta: 6,
+      old: ['the old one, spelled right', '4'], newest: ['the newest one', '6'] }, 'the older Kolb\'s own level');
+    assert.deepEqual(realErrors(page), []);
+    await page.close();
+
+    const next = await openKolbs('index.html', LEVEL_SEED());
+    await openKolbRow(next, 'kolb:302');
+    raw = await next.evaluate(K_RAW);
+    await next.evaluate(K_CLICK, '[data-nw-kolb-level="7"]');
+    await kLanded(next, raw, 'the newest Kolb\'s level landing');
+    assert.equal((await next.evaluate(K_LEVELS)).theta, 7);
+    assert.deepEqual(realErrors(next), []);
+    await next.close();
+  });
+
+  await t.test('KOLB TAB: SAVE CHANGES on an older Kolb leaves the mind map\'s LV badge alone; on the newest one it follows', async tc => {
+    const page = await open('sir-ks02.html', { db: LEVEL_SEED(), hash: '#kolb' });
+    tc.after(() => page.close());
+    // Finds a field by the words above it; a form without them fails the case.
+    const EDIT = function (setter, words, value) {
+      var label = Array.prototype.filter.call(document.querySelectorAll('label'), function (l) { return l.textContent === words; })[0];
+      var box = label && label.nextElementSibling;
+      if (!box) return 'no field under "' + words + '"';
+      if (box.tagName === 'TEXTAREA') { new Function('return ' + setter)()(box, value); return true; }
+      var b = Array.prototype.filter.call(box.querySelectorAll('button'), function (x) { return x.textContent.trim() === value; })[0];
+      if (!b) return 'no button ' + value;
+      b.click();
+      return true;
+    };
+    const edit = async (id, words, value) => {
+      await page.waitFor(function (i) { return !!document.querySelector('[data-kolb-row="' + i + '"]'); },
+        { args: [id], message: 'Kolb ' + id + ' on the KOLB tab' });
+      await page.evaluate(K_CLICK, '[data-kolb-row="' + id + '"]');
+      await page.waitFor(function () { return !!document.querySelector('[data-kolb-edit-save]'); }, { message: 'the edit view' });
+      assert.equal(await page.evaluate(EDIT, SET_REACT_INPUT, words, value), true);
+      await page.waitFor(function () { return !!document.querySelector('[data-kolb-unsaved]'); }, { message: 'the edit marked unsaved' });
+      const raw = await page.evaluate(K_RAW);
+      await page.evaluate(K_CLICK, '[data-kolb-edit-save]');
+      await kLanded(page, raw, 'SAVE CHANGES landing');
+      const levels = await page.evaluate(K_LEVELS);
+      await page.evaluate(function () {
+        Array.prototype.filter.call(document.querySelectorAll('button'), function (b) { return b.textContent === '← back'; })[0].click();
+        return true;
+      });
+      return levels;
+    };
+    assert.deepEqual(await edit(301, 'What experience to reflect on?', 'the old one, spelled right'), { theta: 6,
+      old: ['the old one, spelled right', '3'], newest: ['the newest one', '6'] }, 'a typo in the older Kolb');
+    assert.deepEqual(await edit(301, 'What level are you on?', '4'), { theta: 6,
+      old: ['the old one, spelled right', '4'], newest: ['the newest one', '6'] }, 'the older Kolb\'s own level');
+    assert.equal((await edit(302, 'What level are you on?', '7')).theta, 7, 'the newest Kolb\'s level');
+    assert.deepEqual(realErrors(page), []);
+  });
+
   await t.test('KOLBS: moving a Kolb onto a Procedural mind map resets it — asking first where SIR sessions would go', async () => {
     const page = await openKolbs('index.html', KOLB_SEED());
     await openKolbRow(page, 'kolb:302');

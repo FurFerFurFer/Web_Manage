@@ -7,7 +7,8 @@
    is not a single-record write. On a Procedural mind map it also
 
      - logs an MG change (`mgChanges`) and makes it the mind map's currentMG,
-     - sets the mind map's MG level (`rating`) from the Kolb's level, and
+     - sets the mind map's MG level (`rating`) from the Kolb's level (an edit
+       of a Kolb already there does so only as leadsLevel says), and
      - sends a mind map past S1 back to S1, logging a `kolbReset` LIN change —
        and, when it is still STORED in SIR, deleting its hidden sessions,
        which is why that one case asks first.
@@ -300,6 +301,10 @@
   // its own MG change. `o` is {mint, day, plan}; plan is resetPlan for the
   // mind map it ARRIVES on, or null when it arrives nowhere.
   //
+  // A Kolb that arrives brings its level with it, however old it is (the user's
+  // 2026-10-13 answer: an old Kolb counts as new on the mind map it moves to).
+  // One edited where it is asks leadsLevel.
+  //
   // Every map keeps the identity of what it did not change, so an edit that
   // changes nothing returns S's own lists. The original always made new ones;
   // the content is the same either way.
@@ -363,7 +368,8 @@
         });
       }
     }
-    if (updated.mmId && target && target.type === '2' && updated.level) {
+    if (updated.mmId && target && target.type === '2' && updated.level &&
+        (updated.mmId !== k.mmId || leadsLevel(kolbs, k, updated))) {
       var lvl = Number(updated.level);
       nextMms = mapChanged(nextMms, function (m) {
         return isMap(m) && m.id === updated.mmId && m.rating !== lvl ? Object.assign({}, m, { rating: lvl }) : m;
@@ -373,6 +379,19 @@
     var r = withReset({ mms: nextMms, sessions: S.sessions, linChanges: S.linChanges }, o && o.plan, k.id, o && o.mint, o && o.day);
     out.mms = r.mms; out.sessions = r.sessions; out.linChanges = r.linChanges;
     return out;
+  }
+
+  // Whether editing a Kolb where it is also moves its mind map's level: only
+  // when this edit changed the Kolb's own level, and no newer Kolb there has
+  // one. The page used to store any edited Kolb's level, so fixing a typo in
+  // an old Kolb took the mind map back to that day's level, and undid a level
+  // chosen by hand on its MG tab (fixed 2026-12-26).
+  function leadsLevel(kolbs, k, updated) {
+    if (str(updated.level) === str(k.level)) return false;
+    var newest = byNewest(kolbs).find(function (kb) {
+      return kb.id === k.id || (kb.mmId === k.mmId && fieldValue(kb, 'level') !== '');
+    });
+    return !!newest && newest.id === k.id;
   }
 
   // Shallow: the same keys holding the same values.

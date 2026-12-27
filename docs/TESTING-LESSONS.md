@@ -355,6 +355,10 @@ same Firebase, search and same-page counts; `goal-core` had 97.
 On December 26 (11:04–11:21, on the charger, the copy md5-identical before and after) the live version plus
 duplicated sub-goals passed all **44 suites** in **17 minutes**: 718 main browser cases, 4 Firebase conflict
 cases, 18 search and 9 same-page. `canvas-core` is the suite added since December 15.
+Later that day (16:38–16:52, on the charger, the copy md5-identical before and after) the level fix passed all
+**44 suites**: 720 main browser cases (two new), 4 Firebase conflict cases, 18 search and 9 same-page;
+`kolb-core` had 38. The main cases ran as two halves of 360 side by side in about 12 minutes, beside another
+chat's drawing job. One wheel-timing JOURNEY case failed under that load and passed alone, three times out of three.
 
 The paragraph `AGENTS.md` carried until 2026-11-10, verbatim. `AGENTS.md` now keeps only
 the totals; append later timings here.

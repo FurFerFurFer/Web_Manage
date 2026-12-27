@@ -6651,3 +6651,39 @@ it out on purpose, so it had never run together with Integrated mind maps and th
   `progress.html#progress` added only empty `children`, `toLearn`, `milestones` and `mmTargets`, which it already
   does to any node without them. After that, the duplicate was still marked and swapping the head back worked.
 - **Not verified.** Real touch hardware, Safari and the live Firebase project.
+
+## 2026-12-26 — Editing an old Kolb no longer changes its mind map's level
+
+Found on 2026-12-25 during research for World and approved by the user on 2026-12-26 (“approved the
+solution to the two problems”). `withKolbEdit` put any edited Kolb's level on its mind map, as the page's
+original code did, so fixing a typo in an old Kolb took the `LV` badge back to that day. It also undid a level
+chosen by hand, and could reopen a milestone that asks for a level. The notes widget saves while you type,
+so there one letter was enough.
+
+- **The rule now** is `leadsLevel` in `kolb-core.js` (`docs/contracts/milestones-mindmaps.md`). An edit that
+  leaves a Kolb on its mind map moves the level only when it changed that Kolb's level and no newer Kolb
+  there has one. A Kolb **moved** onto a mind map still brings its level, the user's answer of 2026-10-13.
+- **Seen failing first.** With `ba975b9`'s `kolb-core.js`, five of the 38 offline cases failed on the wrong level
+  itself (2 for 3, 7 for 3, 3 for 9, 4 for 6, and the case list pinned against the original). Both new browser
+  cases failed on 3 for 6, the widget's and the KOLB tab's, beside a passing control.
+- **Every part of the rule is needed.** Five doctored copies, one condition reversed in each: “the level changed”
+  failed the hand-chosen level, “no newer Kolb” failed the corrected old level and the two Kolbs of one day,
+  “has a level” and “on this mind map” each failed the newest-with-a-level case, and asking the rule for moves
+  too failed the move and two older cases. The first version of the move case did not catch that last one, because
+  it changed the level in the same edit. It now moves a Kolb that already has its level.
+- **What ran.** A copy of `ba975b9`, the live version, plus this change only: no other chat's work and nothing
+  from `World/`. All 44 suites passed: the 40 offline ones, 720 main browser cases (two
+  new) run as two halves at the same time, 4 Firebase conflict cases, 18 search and 9 same-page. Every file in the
+  copy was md5-identical before and after. In the halves one case failed first, `JOURNEY: read only, and only a
+  turned sheet moves it`: one wheel gesture turned two pages while another chat's job kept the laptop's load at
+  12 to 16. This change doesn't touch that part. Alone it passed three times out of three, and on `ba975b9` too.
+- **Going back is safe.** In a scratch script with made-up records, the KOLB tab's edit view fixed a typo in the older
+  of two Kolbs. On `ba975b9` the mind map's `rating` also went from 6 to 3. With the fix the Kolb's text was the only
+  difference in `track_db`, and a screenshot showed `LV 6`. `ba975b9` then opened that data on all five pages, in
+  seven views, with no page errors and nothing lost. `progress.html` added only an empty `toLearn` and `mmTargets`,
+  which it already does to any node without them.
+- **Nothing stored is repaired.** A level that an earlier edit got wrong stays until the user clicks the right one
+  under `MG RATING — CHOOSE MYSELF` or saves a new Kolb.
+- **Found beside it and left alone** (NOTES, Proposal 19): the MG focus on a day with two Kolbs, and what
+  deleting a Kolb leaves on its mind map.
+- **Not verified.** Real touch hardware, Safari and the live Firebase project.

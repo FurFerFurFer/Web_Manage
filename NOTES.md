@@ -1069,8 +1069,8 @@ Built on 2026-11-05 (README, "Floating notes" → Kolbs). None of these is autho
 
 - **Deleting or duplicating a Kolb from the widget.** The tab edits and finishes; `✕` and `dupe`
   stay on the Knowledge Record's KOLB tab. Either would go through a `kolb-core.js` writer
-  (the delete would also have to recompute the mind map's MG and level, as the KOLB tab's does)
-  and ask first.
+  (the delete would also have to recompute the mind map's MG and level, which the KOLB tab's does
+  not do either; see the last item) and ask first.
 - **The Kolb timer.** The Knowledge Record's form can save itself when its timer runs out; a
   draft has no timer, so it waits for `Done`.
 - **The pre-written MG is offered, not filled.** The Knowledge Record's form writes the level's
@@ -1083,6 +1083,12 @@ Built on 2026-11-05 (README, "Floating notes" → Kolbs). None of these is autho
   A per-record revision check (Proposal 4) would catch it.
 - **A draft's mind map can stop being Procedural.** `Done` then refuses and says so; nothing
   tells the user earlier, and the list does not mark such a draft.
+- **Two gaps beside the level rule of 2026-12-26**, found with made-up records and by reading the
+  code. (1) With two Kolbs on one day for one mind map, any edit of the earlier one makes ITS MG
+  the focus again, and a correction of the later one's MG does not reach the focus:
+  `withKolbEdit` sorts MG changes by day alone, where `byNewest` also uses the stored order.
+  (2) `deleteKolb` in `sir-ks02.html` removes the Kolb and its MG changes but leaves its level and
+  its MG on the mind map. Each changes what is stored, so each needs the user's yes.
 - **Turned down by the user on 2026-11-30 (“5 absolutely no”):** a `✎ Kolb` button on the
   Schedule's MG practice blocks, and a `no Kolb` mark on a practice day without one. Don't offer
   a Kolb button, reminder or mark on practice blocks again.

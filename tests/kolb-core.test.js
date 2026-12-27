@@ -18,7 +18,10 @@
       Record disagreeing about one click. The originals are copied below
       VERBATIM and run through a tiny React-state stand-in: every setX applies
       at once, in call order, and every bare read sees the snapshot — which is
-      what the closures saw.
+      what the closures saw. One difference is deliberate, since 2026-12-26: an
+      edit that leaves a Kolb where it is moves its mind map's level only when
+      it changed the level and no newer Kolb has one. exceptLevel names each
+      case where that shows.
 
    2. A draft is never a Kolb, and a draft deleted elsewhere is never brought
       back: withDraft creates only when told to, and only once something is
@@ -327,14 +330,23 @@ test('withNewKolb never touches its input', () => {
 
 // ── 2. the edit view's onSave ──────────────────────────────────────────────
 
+// The original put ANY edited Kolb's level on its mind map. Its answer, with
+// Guitar's level as it should have stayed — and proof that it had moved it.
+function exceptLevel(a, level, label) {
+  const guitar = a.state.mms.find(m => m.id === 10);
+  assert.notEqual(guitar.rating, level, label + ': the original moved the level');
+  guitar.rating = level;
+  return a;
+}
+
 test('withKolbEdit stores exactly what the edit view stored, case by case', () => {
   const S = SLOT();
   const rec = id => clone(S.kolbs.find(k => k.id === id));
   const cases = [
     ['text only, unlinked', 101, Object.assign(rec(101), { experience: 'free, rewritten' })],
     ['the latest Kolb on Guitar: its MG change and currentMG follow', 102, Object.assign(rec(102), { mgAdd: 'mg2, sharper' })],
-    ['an older Kolb on Guitar: its MG change follows, currentMG does not', 100, Object.assign(rec(100), { mgAdd: 'mg1, sharper' })],
-    ['a level on Guitar sets its MG level', 100, Object.assign(rec(100), { level: '7' })],
+    ['an older Kolb on Guitar: its MG change follows, currentMG and the level do not', 100, Object.assign(rec(100), { mgAdd: 'mg1, sharper' }), 3],
+    ['the latest Kolb\'s level on Guitar sets its MG level', 102, Object.assign(rec(102), { level: '7' })],
     ['MG emptied: nothing follows', 102, Object.assign(rec(102), { mgAdd: '', experiments: '' })],
     ['moved Guitar → Piano: an arrival at S1, MG changes move, both mind maps recomputed', 102, Object.assign(rec(102), { mmId: 11 })],
     ['moved from none onto Guitar: an arrival past S1 resets it', 101, Object.assign(rec(101), { mmId: 10, mgAdd: 'new focus' })],
@@ -342,9 +354,74 @@ test('withKolbEdit stores exactly what the edit view stored, case by case', () =
     ['moved onto History, Declarative', 102, Object.assign(rec(102), { mmId: 13 })],
     ['nothing changed at all', 102, rec(102)]
   ];
-  for (const [label, id, updated] of cases) {
-    sameAsOriginal(ORIGINAL_edit(SLOT(), id, clone(updated)), NEW_edit(SLOT(), id, clone(updated)), label);
+  for (const [label, id, updated, level] of cases) {
+    const a = ORIGINAL_edit(SLOT(), id, clone(updated));
+    sameAsOriginal(level === undefined ? a : exceptLevel(a, level, label), NEW_edit(SLOT(), id, clone(updated)), label);
   }
+});
+
+// ── 2b. the level an edit leaves on the mind map ───────────────────────────
+// Guitar is at level 3, from Kolb 102. Kolb 100 is older, at level 2.
+
+// One edit of one Kolb where it is, as both pages make it: the stored record
+// with the patch spread over it.
+function editInPlace(S, id, patch) {
+  const k = S.kolbs.find(x => x.id === id);
+  return K.withKolbEdit(S, id, Object.assign(clone(k), patch), { mint: () => { throw new Error('no id is needed'); }, day: DAY, plan: null });
+}
+const levelOf = (state, id) => state.mms.find(m => m.id === (id || 10)).rating;
+
+test('fixing a typo in an older Kolb leaves the mind map\'s level alone, and writes that Kolb only', () => {
+  const S = SLOT();
+  const out = editInPlace(S, 100, { experience: 'first run, spelled right' });
+  assert.equal(levelOf(out), 3, 'not Kolb 100\'s 2');
+  assert.deepEqual(Object.keys(K.changedKeys(S, out)), ['kolbs']);
+});
+
+test('correcting an older Kolb\'s level changes that Kolb, not the mind map', () => {
+  const out = editInPlace(SLOT(), 100, { level: '7' });
+  assert.equal(levelOf(out), 3);
+  assert.equal(out.kolbs.find(k => k.id === 100).level, '7', 'the correction itself is kept');
+});
+
+test('a level chosen by hand survives an edit that does not touch the Kolb\'s level', () => {
+  const S = SLOT();
+  S.mms[0].rating = 9;               // MG RATING — CHOOSE MYSELF
+  assert.equal(levelOf(editInPlace(S, 102, { feelings: 'calm' })), 9, 'the latest Kolb');
+  S.kolbs[2].level = 3;              // an older record, its level a number
+  assert.equal(levelOf(editInPlace(S, 102, { level: '3', feelings: 'calm' })), 9, '3 and "3" are one level');
+});
+
+test('two Kolbs of one day: the one stored later leads', () => {
+  const S = SLOT();
+  S.kolbs.push(kolb(104, 10, '2026-10-05', { experience: 'that evening', level: '6' }));
+  S.mms[0].rating = 6;
+  assert.equal(levelOf(editInPlace(S, 102, { level: '4' })), 6, 'the morning one');
+  assert.equal(levelOf(editInPlace(S, 104, { level: '8' })), 8, 'the evening one');
+});
+
+test('the newest Kolb WITH a level sets it: not one without, nor one on another mind map', () => {
+  const S = SLOT();
+  S.kolbs.push(kolb(104, 10, '2026-10-07', { experience: 'no level chosen' }));
+  S.kolbs.push(kolb(105, 11, '2026-10-09', { experience: 'Piano', level: '9' }));
+  S.kolbs.push(kolb(106, null, '2026-10-09', { experience: 'on no mind map', level: '9' }));
+  const out = editInPlace(S, 102, { level: '7' });
+  assert.equal(levelOf(out), 7);
+  assert.equal(levelOf(out, 11), null, 'Piano is not touched');
+});
+
+test('an old Kolb MOVED onto a mind map still brings its level: there it counts as new', () => {
+  /* The user's answer of 2026-10-13. Kolb 107 is older than Kolb 102, which
+     gave Guitar its 3, and the move changes nothing but its mind map. */
+  const seed = () => {
+    const S = SLOT();
+    S.kolbs.push(kolb(107, 11, '2026-10-02', { experience: 'an old Piano run', level: '1' }));
+    return S;
+  };
+  const updated = Object.assign(clone(seed().kolbs[3]), { mmId: 10 });
+  const out = NEW_edit(seed(), 107, clone(updated));
+  assert.equal(levelOf(out.state), 1);
+  sameAsOriginal(ORIGINAL_edit(seed(), 107, clone(updated)), out, 'onto Guitar');
 });
 
 test('moving a Kolb with no MG change of its own still recomputes the mind map it leaves', () => {
