@@ -290,11 +290,20 @@ thing from the page and keeps its name. It currently supports:
   duplicated or counted as a map to study.
 - Choose **+MM → Integrated** to start a map directly under that root, wherever you opened
   the form. **Duplicate** in Multiverse also starts a copy there and keeps the subgoal link.
-  Use **Connections** or **SRCH → DIRECTORY** to organize the branch. Only Integrated maps
+  Use **Parents & Children** or **SRCH → DIRECTORY** to organize the branch. Only Integrated maps
   and Anchors can sit anywhere inside it. A map can have multiple parents, provided every
   Integrated map keeps at least one path to the root. If deleting a parent would break that
   last path, the affected branch reconnects to the root.
-- **Leaf subgoal** appears under an Integrated map's name during creation and in its detail.
+- Choose **Parents & Children** within Integrated. Use **Connections** on an Integrated
+  MM or during creation to find the outside MMs it combines. Choose as many as you want,
+  including none. Tap a saved name to open it. Multiverse draws these as dashed lines
+  without changing positions or arrows. A missing target or one moved inside reads as
+  unavailable. Its link can still be removed. Existing outside parents stay until detached.
+- In **SRCH → DIRECTORY**, drag an MM, group or branch into Integrated. If types would
+  change, review the list and choose **Convert & Move** or **Cancel**. Anchors keep their
+  type. Procedural Kolbs are unlinked and kept. Extra outside parents of converted maps
+  become Connections. The parent you dragged away from is left behind.
+- **Leaf subgoal** is optional during creation and in the Integrated MM's detail.
   Choose a subgoal with no further subgoals. It can still contain tasks. The link opens the
   subgoal in **Projects**. Use **Change** to pick another one or **Unlink subgoal** to remove
   the link. A deleted subgoal or one that gains subgoals shows as unavailable. The link works
@@ -408,7 +417,7 @@ list of its **CHILDREN**, each block opening its own page.
 - **On a phone** the tree is a full-screen drawer (`☰ MIND MAPS`); tapping a row opens its page
   and closes the drawer. Holding a dragged block at the left edge for about 0.7s opens the drawer
   under it, so a drag can still reach any mind map, and the drawer closes after the drop.
-- **No drag asks first**, like the detach `⊗` chips (see "Destructive controls"): a move deletes
+- **Ordinary moves need no confirmation**, like the detach `⊗` chips (see "Destructive controls"): a move deletes
   nothing and is undone by moving back. `scripts/mm-tree-core.js` (`TrackMMTree`) is the one
   definition of the tree — `roots`, `childrenOf`, `pathTo` — and of the writers,
   `withNested`, `withArranged` and their row-placement composition `withPlaced`; a refused move
@@ -419,7 +428,7 @@ list of its **CHILDREN**, each block opening its own page.
   new parents at once, and a goal in Progress whose To learn holds an **Anchor** picks up mind maps
   newly nested under that anchor the next time Progress loads or refreshes — that expansion only
   adds, so moving one out leaves it in To learn. A nest here does not switch on a Source Dump the
-  way `+MM` does for a parent's first child; Connections' `edit` does not either (NOTES).
+  way `+MM` does for a parent's first child; editing Parents & Children does not either (NOTES).
 
 ### Kolb learning records
 
@@ -2087,7 +2096,7 @@ The rules for the key, the database and Drive are `docs/contracts/files.md`.
 
 ### Parent cycles
 
-`parentIds` is plural and the connections picker lets any record be made a parent of any other,
+`parentIds` is plural and the tree editor allows more than one parent,
 including one of its own descendants. A cycle is therefore reachable through ordinary use, and it
 can also arrive from another device through sync or from hand-edited data.
 
@@ -2118,7 +2127,7 @@ SRCH → DIRECTORY's tree follows the contract too, through `TrackMMTree.roots` 
 `mm-tree-core.js`, and closes the gap SRCH → LIST still has: a loop with nothing above it gets one
 entry, its earliest stored member, so none of its mind maps is missing from the tree. A drag there
 **refuses** a move into the moving mind map's own branch — the one place a mind-map cycle is
-prevented rather than only survived; the Connections picker still allows one.
+prevented rather than only survived; the Parents & Children picker still allows one.
 
 A mind map's STRATs are read **upward** through the same graph, by `TrackStrat.stratsFor` in
 `strat-core.js`: breadth-first with a visited set, so a mind map inside a cycle shows every other
@@ -2213,7 +2222,8 @@ wrong: `toggleMGDay` both adds and removes, `onUpdateDate` also *sets* dates, an
 `saveLinSession` asks before a `+LIN` move that will delete reviews, including hidden
 Procedural sessions and visible Declarative or Integrated sessions. Cancel leaves `+LIN`
 open. Clearing the Integrated root's description or unlinking a saved leaf subgoal also
-asks first. Unlinking leaves the subgoal in Projects.
+asks first. Unlinking leaves the subgoal in Projects. Removing saved Connections asks once
+and leaves their MMs alone. A drop that would change types opens **Convert & Move**.
 
 Deliberately **not** confirmed, and pinned by a test so a later "make it uniform" change has to
 re-decide it on purpose rather than ship friction:
@@ -2228,7 +2238,7 @@ re-decide it on purpose rather than ship friction:
   writes nothing to `track_db`; opening the file downloads it again.
 - The FILES **eraser**. Each gesture has **Undo** in the toolbar, with a shortcut
   in the message for legacy marks. Deleting a pin, a page or a selection asks first.
-- Every drag in SRCH → DIRECTORY — a reorder, a nest, a move to Top level, one block or a ticked
+- Every drag without a type conversion in SRCH → DIRECTORY — a reorder, a nest, a move to Top level, one block or a ticked
   group. A move deletes nothing, keeps every other parent, and is undone by moving back; a move
   the writer refuses writes nothing.
 

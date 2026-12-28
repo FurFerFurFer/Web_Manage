@@ -241,9 +241,53 @@
     return isMap(mm) && mm.type === 'anchor' && mm.integratedRoot === true;
   }
 
+  function integratedIds(mms) {
+    var list = records(mms), root = list.find(isIntegratedRoot);
+    if (!root) return new Set();
+    var inside = descendantIds(list, root.id);
+    inside.add(root.id);
+    return inside;
+  }
+
+  function outsideMaps(mms) {
+    var inside = integratedIds(mms);
+    return records(mms).filter(m => !inside.has(m.id) && m.type !== 'integrated');
+  }
+
+  // Only the owner stores Connections. A missing or moved target stays
+  // removable, but is never an active line or a new choice.
+  function connectionIds(mm) {
+    return isMap(mm) ? uniqueIds(mm.connectionIds) : [];
+  }
+
+  function withConnections(mms, id, ids) {
+    var list = records(mms), byId = byIdOf(list), mm = byId.get(id);
+    if (!mm || mm.type !== 'integrated' || !isList(ids)) return mms;
+    var outside = byIdOf(outsideMaps(list)), old = connectionIds(mm), next = uniqueIds(ids);
+    if (next.some(x => !old.includes(x) && !outside.has(x))) return mms;
+    if (next.length === old.length && next.every((x,i) => x === old[i])) return mms;
+    var patch = { ...mm };
+    if (next.length) patch.connectionIds = next;
+    else delete patch.connectionIds;
+    return mms.map(m => m === mm ? patch : m);
+  }
+
+  // On a confirmed conversion only, keep extra outside parents as
+  // Connections. The actual occurrence being moved has already left its parent.
+  function integrate(mm, inside, byId) {
+    var parents = parentsOf(mm);
+    var outside = parents.filter(id => byId.has(id) && !inside.has(id));
+    var next = { ...mm, type: 'integrated' };
+    if (outside.length) {
+      next.parentIds = parents.filter(id => !outside.includes(id));
+      next.connectionIds = uniqueIds(connectionIds(mm).concat(outside));
+    }
+    return { next, outside };
+  }
+
   // Check the proposed graph as a whole. Checking just the moved node would
   // miss both a forbidden grandchild and the last path through a shared parent.
-  function branchRefusal(mms) {
+  function branchRefusal(mms, previous) {
     var list = records(mms);
     var root = list.find(isIntegratedRoot);
     if (!root) return null; // also used for FILES
@@ -252,6 +296,16 @@
     for (var m of list) {
       if (m.type === 'integrated' && !below.has(m.id)) return 'path';
       if (below.has(m.id) && m.type !== 'integrated' && m.type !== 'anchor') return 'kind';
+    }
+    // Preserve legacy links until the owner detaches them, without
+    // allowing a new outside parent or moving an existing one outside.
+    var old = byIdOf(records(previous)), before = integratedIds(previous), byId = byIdOf(list);
+    for (var mm of list) {
+      if (mm.type !== 'integrated') continue;
+      for (var id of parentsOf(mm)) {
+        if (id === root.id || below.has(id) || !byId.has(id)) continue;
+        if (before.has(id) || !parentsOf(old.get(mm.id)).includes(id)) return 'outside';
+      }
     }
     return null;
   }
@@ -274,7 +328,7 @@
   }
 
   function checkedPlan(mms, next, reason) {
-    var refusal = reason || branchRefusal(next);
+    var refusal = reason || branchRefusal(next, mms);
     return { mms: refusal ? mms : next, reason: refusal };
   }
 
@@ -284,7 +338,7 @@
     var byId = byIdOf(records(mms)), mm = byId.get(id);
     var parents = uniqueIds(parentIds), children = new Set(uniqueIds(childIds));
     if (!mm || [...parents, ...children].some(function (other) {
-      return other === id || (!byId.has(other) && !parentsOf(mm).includes(other));
+      return other === id || (!byId.has(other) && (children.has(other) || !parentsOf(mm).includes(other)));
     })) return checkedPlan(mms, mms, 'missing');
     var changed = false;
     var next = mms.map(function (m) {
@@ -295,11 +349,24 @@
       changed = true;
       return { ...m, parentIds: ids };
     });
-    return checkedPlan(mms, changed ? next : mms);
+    var plan = checkedPlan(mms, changed ? next : mms);
+    if (plan.reason || !changed) return plan;
+    var inside = integratedIds(mms);
+    // Check in the original tree too: adding an outside Anchor as a
+    // child would otherwise make it look inside by the time we checked.
+    if ([...children].some(cid => !parentsOf(byId.get(cid)).includes(id) &&
+        !canRelate(mm, byId.get(cid), inside)) ||
+        parents.some(pid => !parentsOf(mm).includes(pid) && !canRelate(mm, byId.get(pid), inside)))
+      return checkedPlan(mms, mms, 'outside');
+    return plan;
   }
 
-  // A conversion keeps existing connections. Leaving Integrated for an
-  // ordinary type can release the direct root edge, never a user's parent.
+  function canRelate(a, b, inside) {
+    return (a.type !== 'integrated' && b.type !== 'integrated') ||
+      (inside.has(a.id) && inside.has(b.id));
+  }
+
+  // Leaving Integrated can release the direct root edge, never a user's parent.
   function typePlan(mms, id, type) {
     var list = records(mms), root = list.find(isIntegratedRoot);
     var mm = byIdOf(list).get(id);
@@ -307,7 +374,13 @@
     if (isIntegratedRoot(mm)) return checkedPlan(mms,mms,'root');
     if (mm.type === type) return checkedPlan(mms,mms);
     var ids = parentsOf(mm);
-    if (type === 'integrated' && !descendantIds(list,root.id).has(id)) ids.push(root.id);
+    if (type === 'integrated') {
+      var inside = integratedIds(list);
+      if (!inside.has(id)) ids.push(root.id);
+      var result = integrate({ ...mm, parentIds: ids }, inside, byIdOf(list));
+      var plan = checkedPlan(mms, mms.map(m => m === mm ? result.next : m));
+      return { ...plan, outside: result.outside };
+    }
     if (root && mm.type === 'integrated' && type !== 'anchor') ids = ids.filter(p => p !== root.id);
     return checkedPlan(mms, mms.map(m => m === mm ? { ...m, type, parentIds: ids } : m));
   }
@@ -379,14 +452,14 @@
     var byId = byIdOf(records(mms));
     var moving = uniqueIds(ids).filter(function (id) { return byId.has(id); });
     if (!moving.length) return 'missing';
-    if (targetId == null) return branchRefusal(nest(mms, moving, fromId, null));
+    if (targetId == null) return branchRefusal(nest(mms, moving, fromId, null), mms);
     if (!byId.has(targetId)) return 'missing';
     if (targetId === fromId) return 'same';
     if (moving.indexOf(targetId) >= 0) return 'self';
     for (var i = 0; i < moving.length; i++) {
       if (descendantIds(mms, moving[i]).has(targetId)) return 'inside';
     }
-    return branchRefusal(nest(mms, moving, fromId, targetId));
+    return branchRefusal(nest(mms, moving, fromId, targetId), mms);
   }
 
   // Move `ids` out of `fromId` and under `targetId` (null: out to the top
@@ -517,7 +590,40 @@
     return anchor === null ? next : withArranged(next, [id], anchor, targetId == null ? false : before, to);
   }
 
+  // A preview is never a write. Only a type mismatch can be solved
+  // by conversion. Validate the entire moved graph and the insertion line.
+  function conversionPlan(mms, ids, fromId, to, placement) {
+    if (to == null || moveRefusal(mms, ids, fromId, to) !== 'kind') return null;
+    var before = integratedIds(mms), byId = byIdOf(records(mms));
+    if (!before.has(to) || ids.some(id => !byId.has(id) ||
+        (fromId != null && !parentsOf(byId.get(id)).includes(fromId)))) return null;
+    var moved = nest(mms, ids, fromId, to), inside = integratedIds(moved);
+    var convert = [], anchors = 0, outside = [];
+    var next = moved.map(function (m) {
+      if (!isMap(m) || !inside.has(m.id) || before.has(m.id)) return m;
+      if (m.type === 'anchor') { anchors++; return m; }
+      if (!['1', '2', 1, 2].includes(m.type)) return m;
+      convert.push(byId.get(m.id));
+      var result = integrate(m, inside, byId);
+      result.outside.forEach(id => outside.push(byId.get(id)));
+      return result.next;
+    });
+    if (!convert.length || branchRefusal(next, mms)) return null;
+    if (placement) {
+      if (ids.length !== 1 || (placement.targetId != null &&
+          !childrenOf(next,to).some(m => m.id === placement.targetId))) return null;
+      next = withPlaced(next, ids[0], to, to, placement.targetId, placement.before);
+    }
+    return { mms: next, convert, anchors, outside };
+  }
+
   global.TrackMMTree = {
+    integratedIds: integratedIds,
+    outsideMaps: outsideMaps,
+    canRelate: canRelate,
+    connectionIds: connectionIds,
+    withConnections: withConnections,
+    conversionPlan: conversionPlan,
     isIntegratedRoot: isIntegratedRoot,
     parentOptions: parentOptions,
     newParents: newParents,

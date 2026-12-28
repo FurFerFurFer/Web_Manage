@@ -6687,3 +6687,27 @@ so there one letter was enough.
 - **Found beside it and left alone** (NOTES, Proposal 19): the MG focus on a day with two Kolbs, and what
   deleting a Kolb leaves on its mind map.
 - **Not verified.** Real touch hardware, Safari and the live Firebase project.
+
+## 2026-12-28 · Integrated MM conversion and Connections
+
+- Used a separate copy of `7e7c35e` with the feature, excluding unrelated World edits.
+  Before the change, mouse and touch drops of an Anchor with a regular child were
+  refused. The old core accepted a second outside parent. A stale child selection
+  that also named a missing former parent threw before the guard was added.
+  All 59 tree cases pass, including typed ids, multiple parents and row placement.
+- Inspected Chrome screenshots of the tree, new dialog, MM detail and canvas at
+  laptop, tablet and phone widths as applicable. Verified mixed selection, Cancel,
+  Escape, linked Kolbs, optional subgoal, zero and one Connection, opening an outside
+  map, removal with Cancel, reload, export/import and unchanged node and arrow geometry.
+- First full run on 27 December passed 724 of 725 main browser cases and all other
+  suites. Journey advanced two sheets on one scroll. That case passed three consecutive
+  times alone and once on the previous version. No changes to Journey.
+- Going back: converted a sample branch and saved two Connections, then opened the
+  result on all five pages of `7e7c35e`. No page errors or lost data. Schedule added
+  only its usual empty `toLearn` and `mmTargets` defaults. Four pages kept identical bytes.
+- Touch was emulated. No real iOS hardware, Safari, personal database or live sync tested.
+- Final test on 28 December, 12:51–13:09 Bangkok time, passed all 44 suites in
+  `node tests/run.js`. All 726 main browser cases passed, including a change
+  received from another tab during confirmation, as did 4 synthetic Firebase,
+  18 search and 9 same-page cases. No suspend. The source and tests matched before
+  and after and matched the working site. Script syntax and `git diff --check` passed.

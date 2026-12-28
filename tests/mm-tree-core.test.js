@@ -140,9 +140,9 @@ test('the module touches no storage and coerces no id', () => {
 });
 
 test('exports the tree, Integrated branch and goal-link helpers', () => {
-  assert.deepEqual(Object.keys(T).sort(), ['childIndex', 'childrenOf', 'connectionPlan', 'descendantIds',
-    'isIntegratedRoot', 'isPath', 'leafSubgoals', 'moveRefusal', 'newParents', 'parentOptions', 'parentsOf', 'pathTo',
-    'roots', 'typePlan', 'withArranged', 'withGoal', 'withNested', 'withPlaced', 'withoutMM']);
+  assert.deepEqual(Object.keys(T).sort(), ['canRelate', 'childIndex', 'childrenOf', 'connectionIds', 'connectionPlan', 'conversionPlan', 'descendantIds', 'integratedIds',
+    'isIntegratedRoot', 'isPath', 'leafSubgoals', 'moveRefusal', 'newParents', 'outsideMaps', 'parentOptions', 'parentsOf', 'pathTo',
+    'roots', 'typePlan', 'withArranged', 'withConnections', 'withGoal', 'withNested', 'withPlaced', 'withoutMM']);
 });
 
 const branch = () => [
@@ -188,12 +188,14 @@ test('Creation, type edits, connections, cycles and deletion obey the same branc
   assert.equal(T.typePlan(all,1,'1').mms,all);
   assert.equal(T.typePlan(all,2,'1').mms,all);
   assert.equal(T.typePlan(all,4,'integrated').mms,all);
-  assert.deepEqual(T.typePlan(all,5,'integrated').mms[4].parentIds,[4,1]);
+  assert.deepEqual(T.typePlan(all,5,'integrated').mms[4].parentIds,[1]);
+  assert.deepEqual(T.typePlan(all,5,'integrated').mms[4].connectionIds,[4]);
   assert.equal(T.connectionPlan(all,3,[2,4],[1]).mms,all);
   assert.equal(T.connectionPlan(all,3,[],[4]).mms,all);
   assert.equal(T.connectionPlan(all,2,[3],[]).reason,'path');
   assert.equal(T.connectionPlan(all,3,[2],[4]).reason,'kind');
-  const diamond = T.connectionPlan(all,3,[2,1,4],[]).mms;
+  // Already stored outside parents remain readable and detachable.
+  const diamond = all.map(m=>m.id===3?{...m,parentIds:[2,1,4]}:m);
   assert.deepEqual(T.withNested(diamond,[3],2,null)[2].parentIds,[1,4]);
   assert.deepEqual(T.withoutMM(diamond,2)[1].parentIds,[1,4]);
   assert.equal(T.withoutMM(all,1),all);
@@ -569,4 +571,58 @@ test('withPlaced is total and refuses a missing dragged id', () => {
   for (const junk of [null, undefined, 42, {}, [], [null]]) assert.equal(T.withPlaced(junk, 999, null, null, null, false), junk);
   const tree = deepFreeze(TREE());
   assert.equal(T.withPlaced(tree, 999, 1, 4, 6, true), tree);
+});
+
+
+test('Integrated parents stay inside even with a second path, from either side', () => {
+  const all = branch();
+  assert.equal(T.connectionPlan(all,3,[2,4],[]).reason,'outside');
+  assert.equal(T.connectionPlan(all,4,[],[3]).reason,'outside');
+  assert.equal(T.connectionPlan(all,3,[2],[7]).reason,'missing');
+  const more = [...all,mm(7,'Other',{type:'anchor'})];
+  assert.equal(T.connectionPlan(more,3,[2],[7]).reason,'outside');
+  const diamond=T.connectionPlan(all,3,[2,1],[]).mms;
+  assert.equal(T.withNested(diamond,[3],2,4),diamond);
+  assert.equal(T.withNested(diamond,[2],1,4),diamond);
+});
+
+test('Connections keep typed ids outside only, preserve the tree, support one and zero', () => {
+  const all=branch().concat(mm('5','Another'));
+  const linked=T.withConnections(all,3,[5,5,'5']);
+  assert.deepEqual(linked[2].connectionIds,[5,'5']);
+  assert.deepEqual(linked[2].parentIds,[2]);
+  assert.equal(linked[4],all[4]);
+  assert.equal(T.withConnections(all,5,[4]),all);
+  for(const id of [1,2,3,6,99])assert.equal(T.withConnections(linked,3,[id]),linked);
+  const one=T.withConnections(linked,3,[5]);
+  assert.deepEqual(one[2].connectionIds,[5]);
+  assert.deepEqual(T.withConnections(one,3,[]),all);
+  assert.deepEqual(T.connectionIds({connectionIds:'bad'}),[]);
+  assert.deepEqual(T.withoutMM(one,5)[2].connectionIds,[5]);
+});
+
+test('A mixed conversion previews one branch once, keeps Anchors, and respects row placement',()=>{
+  const all=branch().concat(mm(7,'Practice',{type:'2',parentIds:[5,4,9],future:1}),mm(9,'Extra'));
+  const plan=T.conversionPlan(all,[4],null,1,{targetId:2,before:true});
+  assert.deepEqual(plan.convert.map(m=>m.id),[5,7]);
+  assert.equal(plan.anchors,1);
+  assert.deepEqual(T.childrenOf(plan.mms,1).map(m=>m.id),[4,2]);
+  assert.equal(plan.mms.find(m=>m.id===4).type,'anchor');
+  assert.deepEqual(plan.mms.find(m=>m.id===7),{...all[6],type:'integrated',parentIds:[5,4],connectionIds:[9]});
+  assert.equal(all[6].type,'2');
+  assert.equal(T.conversionPlan(all,[4],null,5),null);
+  assert.equal(T.conversionPlan(all,[4,1],null,2),null);
+  assert.equal(T.conversionPlan(all,[4,99],null,1),null);
+  assert.equal(T.conversionPlan(all,[4],null,1,{targetId:6,before:true}),null);
+  const group=T.conversionPlan(all,[5,7],4,3);
+  assert.deepEqual(group.mms[4].parentIds,[3]);
+  assert.deepEqual(group.mms[6].parentIds,[5,3]);
+});
+
+test('A dangling former parent cannot be added as a child from a stale editor',()=>{
+  const all=branch();
+  all[2].parentIds.push(99);
+  const plan=T.connectionPlan(all,3,[1],[99]);
+  assert.equal(plan.reason,'missing');
+  assert.equal(plan.mms,all);
 });

@@ -23,7 +23,7 @@ or the user gets two prompts for one click.
 
 Not every `✕` is in scope. Pure-dismiss controls — closing a modal, cancelling a
 form — stay one click. So do nine deliberate exclusions, each pinned by a browser
-case: every drag in SRCH → DIRECTORY (`sir-ks02.html`) — a nest, a move to Top level
+case: every ordinary drag without type conversion in SRCH → DIRECTORY (`sir-ks02.html`) — a nest, a move to Top level
 or a reorder, of one block or a ticked group — which deletes nothing, is undone by
 moving back, and writes nothing at all when refused; the four detach `⊗` chips, the two MG schedule `✓` toggle-offs
 (`progress.html`: ● Learn's and the MG tab's), the emoji icon `Clear` (`documentations.html`), the Quest
@@ -103,5 +103,8 @@ head`** is a swap of two places, undone by pressing it on the other one; neither
 `integratedGoalId`. `updateMMExplanation` asks before replacing an existing Integrated
 root description with blank text. Both handlers check for a no-op first and call
 `window.confirm` before changing state. Cancel keeps the stored bytes intact. Choosing a
-different leaf, editing a draft and moving a branch do not prompt. The root has no delete
+different leaf, editing a draft and moving a branch without type changes do not prompt.
+`saveSources` asks once before removing saved Connections. A mixed drag uses the
+type confirmation dialog with the affected maps and Kolb count. Neither Cancel nor
+Escape changes stored data. The root has no delete
 control. Deleting another map uses the existing MM confirmation and keeps its descendants.

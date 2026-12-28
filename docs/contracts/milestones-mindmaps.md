@@ -33,14 +33,31 @@ slot change or migration. The Knowledge Record owns these edits.
   may be reachable below it. The root cannot have a parent, change type, be deleted or
   be duplicated. `newParents` gives every new Integrated map and copy exactly the root
   as its parent. After creation, extra parents are allowed while a root path remains.
-- `connectionPlan` checks both sides of Connections together, including detach.
+- `connectionPlan` checks both sides of Parents & Children together, including detach.
   `moveRefusal` checks the proposed move for a whole group or single occurrence, including
   moves to Top level. Both use the same cycle-safe check over all descendants. A violation
   returns the original list. `typePlan` checks the graph before changes to Kolbs. Conversion
-  to Integrated keeps existing connections and adds the root if needed. Converting to a
+  to Integrated keeps inside parents, turns outside parents into Connections and adds the root if needed. Converting to a
   regular study type may drop the direct root edge, subject to the same graph check.
   `withoutMM` keeps other parents and reconnects a detached branch to the root when
   deletion would leave an Integrated MM without a path.
+- **Parents & Children** (2026-12-27). When either endpoint is Integrated, both must
+  already be inside for a new picker edge. Check the original and proposed graph so a
+  second root path cannot mask a move to an outside parent. Existing outside parents
+  remain readable and detachable. No stored graph is rewritten at load.
+- **Connections** are an optional list of typed MM ids in `connectionIds` on the Integrated
+  MM alone. `connectionIds` reads a unique list. `withConnections` accepts new targets only
+  from `outsideMaps`, deletes the key at zero, and never changes parents. No minimum.
+  Removed or moved-inside targets remain unavailable until unlinked or valid again.
+  New maps and copies skip dangling ids. Changing type leaves links dormant.
+  The dashed lines use current node coordinates, never feed layout or inheritance, and
+  have no arrowhead. Whole-slot export and import preserve the field.
+- **Convert & Move** previews only a type mismatch via `conversionPlan`. The same nest
+  and placement rules apply. Check every newly reachable descendant once, keep Anchors
+  and inside links, and turn additional outside parents of converted MMs into Connections.
+  The moved occurrence leaves its old parent. The preview expires when maps or Kolbs
+  change. Confirmation applies the whole plan and unlinks Procedural Kolbs together,
+  keeping their notes, ids and MG state for a later type switch.
 - An Integrated MM may have one `integratedGoalId`. `TrackMMTree.leafSubgoals` delegates
   to `TrackMilestone.ownersOf`, excludes top-level goals and tasks, and lists a linked
   subgoal once by its original id. `withGoal` validates the choice, preserves the id's
@@ -84,16 +101,16 @@ A mind map may carry `strat`, its one **STRAT** (strategy): `{text, createdAt, u
 - **The times are millisecond timestamps from `Date.now()` passed in as `now`.** This keeps `strat-core.js` free of date code and its suite unswept.
 - **Not validated in `schema.js`**, like every other mind-map key: it is read only through `stratText`, which accepts any value and cannot throw.
 
-**SRCH → DIRECTORY** (`sir-ks02.html`'s `MMDirectoryView`, the user's 2026-11-03 request) draws every mind map as a tree beside a page per mind map, and moves children by a held drag — a reorder between blocks, a nest onto a tree row, a move to Top level, one block or a ticked group. It adds **no** key: a move rewrites `parentIds` and the order of `mms`, nothing else. `scripts/mm-tree-core.js` (`window.TrackMMTree`) is the one definition. Eight rules follow, and the first three are the load-bearing ones:
+**SRCH → DIRECTORY** (`sir-ks02.html`'s `MMDirectoryView`, the user's 2026-11-03 request) draws every mind map as a tree beside a page per mind map, and moves children by a held drag — a reorder between blocks, a nest onto a tree row, a move to Top level, one block or a ticked group. Apart from Convert & Move above, a move rewrites `parentIds` and the order of `mms`, nothing else. `scripts/mm-tree-core.js` (`window.TrackMMTree`) is the one definition. Eight rules follow, and the first three are the load-bearing ones:
 
-- **`withNested`, `withArranged` and their composition `withPlaced` are the only drag writers, and the writer is the guard.** A nest is a MOVE: the child drops `fromId` (the page or drawn parent it was dragged from), the target takes that parent's PLACE in `parentIds`, any other parent stays, and the order of `mms` is never touched by `withNested` — only `withArranged` reorders, so colours by position (`mmColor`, NOTES Proposal 18) move only on a reorder. A move into the dragged mind map itself or its own branch is REFUSED by returning the very list, and the red row asks the SAME `moveRefusal` the writer does — never a page-local copy. All return their input when nothing changes. SRCH → LIST's reorder is a delegate to `withArranged`; never spell a `parentIds` transform at a call site.
+- **`withNested`, `withArranged` and their composition `withPlaced` are the ordinary drag writers, and the writer is the guard.** A nest is a MOVE: the child drops `fromId` (the page or drawn parent it was dragged from), the target takes that parent's PLACE in `parentIds`, any other parent stays, and the order of `mms` is never touched by `withNested` — only `withArranged` reorders, so colours by position (`mmColor`, NOTES Proposal 18) move only on a reorder. A move into the dragged mind map itself or its own branch is REFUSED by returning the very list, and the red row asks the SAME `moveRefusal` the writer does — never a page-local copy. All return their input when nothing changes. SRCH → LIST's reorder is a delegate to `withArranged`; never spell a `parentIds` transform at a call site.
 - **A reorder is judged by the DRAWN list, never by stored indices.** The page passes `listId` (the open mind map), and `withArranged` returns its input for a drop that keeps the block's place in that list — which is also what hides the line (`hitAt` asks it). Without that, a drop back onto a block's own place rewrote `mms` whenever a mind map outside that list sat between it and its neighbour in the stored list, recolouring mind maps for a no-op. A doctored `withArranged` that ignores `listId` fails exactly the case that asserts no line and no write.
 - **The drop reads the CURRENT `mms`, never the press's.** The engine reads `liveRef` at commit and App's `onNest` / `onArrange` are functional `setMms` updaters, so a rename another tab wrote mid-drag survives the move. This is a guard case, not a fail-first one: breaking it takes two edits, because either door alone still lands on the fresh list.
 - **Ids come back from the DOM through `keyMap`, never `Number()`.** A `data-mmdir-*` hook is text and mind-map ids are numbers (`nid()`); `keyMap` maps `String(id)` to the id as stored, so a string id from a hand-edited file survives too. Fold state is keyed by `mmdirKey`, which keeps `10` and `'10'` apart.
 - **The gesture engine binds its listeners AT THE PRESS**, not from an effect — an effect runs after a render and loses the moves that arrive first (the Documentations touch-drag lesson). The `touchmove` listener is non-passive and calls `preventDefault` only after the hold has lifted the block, so a finger that moves first still scrolls; a click after a drag is swallowed through `suppressClickUntil`, and a mouse press within 800ms of a touch is ignored.
 - **Nothing that is drawn may move under a dragged block.** Top level takes the FILTER's place at the same height rather than being inserted above the rows (inserted, it shifted every row ~30px under the pointer), and over the tree the ghost shrinks to a chip beside the pointer so the row it is over stays visible. The ghost's width and transform are written by the engine alone (`placeGhost`, also run from a layout effect when the drag begins); React never sets either, because every re-render during a drag — each new hit is one — would put back the value it rendered over the one the engine just wrote.
 - **A state rule in the DIRECTORY CSS is (0,4,0)** — `.mmdir [data-mmdir-list] .mmdir-block[data-mmdir-state="lifted"]`, `.mmdir .mmdir-bar .mmdir-row[data-mmdir-hit="nest"]`. Grit's Tailwind remaps are `html[data-theme="grit"] :is([class~="…"])`, (0,2,1), and their `:hover` forms (0,3,1), so a (0,3,0) drop highlight would lose to the hover remap under the very pointer that is dropping. The tick and the ticked block take their colours from tokens (`--color-primary-*`), not from indigo utilities in the JSX.
-- **`MMDetail`'s `embedded`, `slotTop` and `slotBottom` are absent everywhere but DIRECTORY**, so every other surface draws the panel exactly as before; the trail and the CHILDREN list ride in those slots. No drag asks first — see the exemption list under "Confirm before deleting or clearing stored data".
+- **`MMDetail`'s `embedded`, `slotTop` and `slotBottom` are absent everywhere but DIRECTORY**, so every other surface draws the panel exactly as before; the trail and the CHILDREN list ride in those slots. Only conversion asks first — see the exemption list under "Confirm before deleting or clearing stored data".
 
 Tree-row placement extends that same engine (2026-11-10):
 

@@ -4950,7 +4950,7 @@ test('browser suites', skipUnlessChrome, async t => {
     const page = await open('index.html', {
       db: seedDb({
         mms: [F.mm(10,'First'),F.mm(11,'Second'),F.mm(50,'Integrated',{type:'anchor',integratedRoot:true,explanation:'Across topics'}),
-          F.mm(51,'Blend',{type:'integrated',parentIds:[50],integratedGoalId:'leaf'})],
+          F.mm(51,'Blend',{type:'integrated',parentIds:[50],integratedGoalId:'leaf',connectionIds:[10,11]})],
         // The four quest keys ride the same unknown-key path, and their mind-map
         // ids are NUMBERS — the type real data uses — so this also proves the
         // round trip does not stringify them on the way through.
@@ -19455,8 +19455,8 @@ test('browser suites', skipUnlessChrome, async t => {
     });
     await sleep(120);
   };
-  const openDirectory = async ({ mms = DIR_MMS(), viewport = DIR_DESK, at = null } = {}) => {
-    const page = await open('sir-ks02.html', { db: seedDb({ mms }), hash: '#srch', viewport });
+  const openDirectory = async ({ mms = DIR_MMS(), kolbs, viewport = DIR_DESK, at = null } = {}) => {
+    const page = await open('sir-ks02.html', { db: seedDb({ mms, ...(kolbs ? {kolbs} : {}) }), hash: '#srch', viewport });
     await page.waitFor(HAS_SEL, { args: ['[data-srch-sub="directory"]'], message: 'the SRCH sub-tabs' });
     await page.evaluate(CLICK_SEL, '[data-srch-sub="directory"]');
     await page.waitFor(HAS_SEL, { args: ['[data-mmdir-view] [data-mmdir-row]'], message: 'the DIRECTORY tree' });
@@ -19534,7 +19534,11 @@ test('browser suites', skipUnlessChrome, async t => {
     await page.evaluate(CLICK_SEL,'[data-mm-mode="ks03"]');
     await openNewMMForm(page,'+MM again');
     await page.evaluate(NEW_MM_PRESS,'Integrated');
+    for(const sel of ['[data-new-mm-modal] [data-edit-sources]','[data-source-choice="10"]','[data-save-sources]'])
+      assert.equal(await page.evaluate(CLICK_SEL,sel),true,sel);
     const second=await addNewMM(page,'Second integrated');
+    assert.deepEqual(second.connectionIds,[10]);
+    assert.equal(second.integratedGoalId,undefined);
     assert.deepEqual(second.parentIds,made.parentIds);
     assert.equal((await page.evaluate(READ_SLOT)).mms.filter(m=>m.integratedRoot).length,1);
     assert.deepEqual(realErrors(page),[]);
@@ -19647,10 +19651,8 @@ test('browser suites', skipUnlessChrome, async t => {
     await page.evaluate(CLICK_SEL,'[data-connect-parent="41"]');
     assert.equal(await page.evaluate(HAS_SEL,'[data-save-connections]:disabled'),true);
     await page.evaluate(CLICK_SEL,'[data-connect-parent="42"]');
-    await page.evaluate(CLICK_SEL,'[data-connect-child="44"]');
-    assert.equal(await page.evaluate(HAS_SEL,'[data-save-connections]:disabled'),true);
+    assert.equal(await page.evaluate(HAS_SEL,'[data-connect-child="44"],[data-connect-parent="44"]'),false);
     assert.equal(await page.evaluate(DIR_RAW),raw);
-    await page.evaluate(CLICK_SEL,'[data-connect-child="44"]');
     await page.evaluate(CLICK_SEL,'[data-save-connections]');
     await dirLanded(page,raw,'new path via Music');
     assert.deepEqual((await page.evaluate(READ_SLOT)).mms[2].parentIds,[42]);
@@ -19668,7 +19670,8 @@ test('browser suites', skipUnlessChrome, async t => {
     await dirLanded(page,raw,'nest inside the Integrated branch');
     assert.deepEqual((await page.evaluate(READ_SLOT)).mms[2].parentIds,[42]);
     const nested=await page.evaluate(DIR_RAW);
-    for(const [from,to] of [[42,44],[44,41]]){
+    {
+      const from=42,to=44;
       const hit=await dirDrag(page,kind,await rowPoint(page,from),await rowPoint(page,to),
         {before:()=>page.evaluate(DIR_HIT,'[data-mmdir-row="'+to+'"]')});
       assert.equal(hit,'refused');
@@ -19677,6 +19680,129 @@ test('browser suites', skipUnlessChrome, async t => {
       assert.equal(await page.evaluate(DIR_RAW),nested);
     }
     assert.deepEqual(realErrors(page),[]);
+  });
+
+  for(const kind of ['mouse','touch'])await t.test('INTEGRATED: DIRECTORY '+kind+' converts a mixed branch only after confirmation',async tc=>{
+    const mms=integratedMaps().concat(F.mm(46,'Practice',{type:'2',parentIds:[45],currentMG:'Scales',ksStage:'3'}));
+    const page=await openRowDirectory(tc,kind,{mms,kolbs:[F.kolb(50,'2026-05-02',{mmId:46}),F.kolb(51,'2026-05-02',{mmId:45})]});
+    const raw=await page.evaluate(DIR_RAW);
+    for(const action of ['cancel','confirm']){
+      const hit=await dirDrag(page,kind,await rowPoint(page,44),await rowPoint(page,41),
+        {before:()=>page.evaluate(DIR_HIT,'[data-mmdir-row="41"]')});
+      assert.equal(hit,'nest','the target accepts a convertible branch');
+      const copy=await page.evaluate(()=>document.querySelector('dialog[open]')?.innerText||'');
+      assert.match(copy,/Convert 2 MMs/);
+      assert.match(copy,/1 Anchor/);
+      assert.match(copy,/1 Kolb will be unlinked/);
+      assert.equal(await page.evaluate(DIR_RAW),raw);
+      const pt=await page.evaluate(DIR_BOX,'[data-'+action+'-convert]');
+      await dirPress(page,kind,pt);await dirRelease(page,kind,pt);
+      await sleep(250);
+      assert.equal(await page.evaluate(HAS_SEL,'dialog[open]'),false);
+      if(action==='cancel')assert.equal(await page.evaluate(DIR_RAW),raw);
+    }
+    await dirLanded(page,raw,'branch saved');
+    const slot=await page.evaluate(READ_SLOT);
+    assert.deepEqual(slot.mms.slice(3).map(m=>[m.type,m.parentIds]),[['anchor',[41]],['integrated',[44]],['integrated',[45]]]);
+    assert.deepEqual(slot.kolbs.map(k=>k.mmId),[null,45]);
+    assert.deepEqual(slot.mms[5]._savedKolbIds,[50]);
+    assert.equal(slot.mms[5]._savedCurrentMG,'Scales');
+    assert.equal(slot.mms[5].ksStage,'3');
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: conversion cannot overwrite a newer edit while the dialog is open',async tc=>{
+    const page=await openRowDirectory(tc,'mouse',{mms:integratedMaps()});
+    const other=await openHere(tc,'index.html',{fresh:false});
+    await page.session.send('Page.bringToFront');
+    await page.waitFor(()=>document.visibilityState==='visible');
+    await dirDrag(page,'mouse',await rowPoint(page,44),await rowPoint(page,41));
+    assert.equal(await page.evaluate(HAS_SEL,'[data-confirm-convert]:enabled'),true);
+    const slot=await page.evaluate(READ_SLOT);
+    const updated=slot.mms.map(m=>m.id===45?{...m,name:'New name'}:m);
+    assert.equal(await other.evaluate(WRITE_SLOT_KEY,'mms',updated),true);
+    await page.waitFor(()=>document.querySelector('[data-mmdir-row="45"]').textContent.includes('New name'));
+    assert.equal(await page.evaluate(HAS_SEL,'[data-confirm-convert]:disabled'),true);
+    await page.evaluate(CLICK_SEL,'[data-cancel-convert]');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms,updated);
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: ticked MMs convert together, leaving their siblings in place',async tc=>{
+    const mms=integratedMaps().concat(F.mm(46,'Scales',{parentIds:[44]}),F.mm(47,'Stay',{parentIds:[44]}));
+    const page=await openRowDirectory(tc,'mouse',{mms,at:44});
+    await page.evaluate(CLICK_SEL,'[data-mmdir-select]');
+    for(const id of [45,46]){
+      const p=await page.evaluate(DIR_BOX,'[data-mmdir-tick="'+id+'"]');
+      await dirPress(page,'mouse',p);await dirRelease(page,'mouse',p);await sleep(100);
+    }
+    const raw=await page.evaluate(DIR_RAW);
+    await dirDrag(page,'mouse',await page.evaluate(DIR_BOX,'[data-mmdir-child="45"]'),await rowPoint(page,42));
+    assert.equal(await page.evaluate(CLICK_SEL,'[data-confirm-convert]'),true);
+    await dirLanded(page,raw,'selected group saved');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms.slice(4).map(m=>[m.type,m.parentIds]),
+      [['integrated',[42]],['integrated',[42]],['1',[44]]]);
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: outside Connections save one or none, survive reload, and open their target',async tc=>{
+    const page=await openMMPanel(tc,43,seedDb({mms:integratedMaps()}));
+    const {mms}=await page.evaluate(READ_SLOT);
+    const click=async sel=>assert.equal(await page.evaluate(CLICK_SEL,sel),true,sel);
+    const raw=await page.evaluate(DIR_RAW);
+    await click('[data-edit-sources]');
+    assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-source-choice]'),e=>e.dataset.sourceChoice)),['44','45']);
+    await click('[data-source-choice="45"]');
+    await click('[data-cancel-sources]');
+    assert.equal(await page.evaluate(DIR_RAW),raw);
+    await click('[data-edit-sources]');
+    await click('[data-source-choice="45"]');
+    await click('[data-save-sources]');
+    await dirLanded(page,raw,'saved one');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms,mms.map(m=>m.id===43?{...m,connectionIds:[45]}:m));
+    await page.reload();await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:['[data-mm-mode="ks03"]']});
+    await click('[data-mm-mode="ks03"]');
+    await click('[data-open-source="45"]');
+    await page.waitFor(HAS_SEL,{args:['[data-mm-detail="45"]']});
+    await click('[data-edit-connections]');
+    assert.equal(await page.evaluate(HAS_SEL,'[data-connect-parent="43"],[data-connect-child="43"]'),false);
+    await page.reload();await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:['[data-mm-mode="ks03"]']});
+    await click('[data-mm-mode="ks03"]');
+    const saved=await page.evaluate(DIR_RAW);
+    await click('[data-edit-sources]');
+    await click('[data-source-choice="45"]');
+    page.rejectDialogs=true;
+    await click('[data-save-sources]');
+    assert.match(page.dialogs.at(-1),/Remove the unselected Connections/);
+    assert.equal(await page.evaluate(DIR_RAW),saved);
+    page.rejectDialogs=false;
+    await click('[data-save-sources]');
+    await dirLanded(page,saved,'clear connections');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms,mms);
+    assert.deepEqual(realErrors(page),[]);
+  });
+
+  await t.test('INTEGRATED: dashed Connections leave every Multiverse position and arrow in place',async tc=>{
+    const mms=integratedMaps(),pos={43:{x:300,y:240}};
+    const draw=async maps=>{
+      const page=await openHere(tc,'sir-ks02.html',{db:seedDb({mms:maps,pos}),hash:'#ks03'});
+      await page.waitFor(HAS_SEL,{args:['[data-mmid="43"]']});
+      const seen=await page.evaluate(()=>({
+        nodes:Array.from(document.querySelectorAll('[data-mmid]'),e=>e.getAttribute('transform')),
+        arrows:Array.from(document.querySelectorAll('line[marker-end]'),e=>e.outerHTML),
+        lines:Array.from(document.querySelectorAll('[data-outside-line]'),e=>[e.dataset.outsideLine,e.getAttribute('stroke-dasharray'),e.hasAttribute('marker-end')])
+      }));
+      assert.deepEqual(realErrors(page),[]);
+      await page.close();
+      return seen;
+    };
+    const before=await draw(mms);
+    assert.equal(before.nodes.length,5);
+    assert.equal(before.arrows.length,3);
+    const after=await draw(mms.map(m=>m.id===43?{...m,connectionIds:[45,42,99,45]}:m));
+    assert.deepEqual(after,{...before,lines:[['45','7 5',false]]});
   });
 
   for (const kind of ['mouse', 'touch']) {

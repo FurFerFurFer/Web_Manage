@@ -53,7 +53,10 @@ Dump).
 - **Integrated** — an MM that starts directly under the **Integrated root**. It can sit
   deeper in the branch, among other Integrated MMs and Anchors. Every Integrated MM stays
   connected to that root. The root itself has no parent and holds only a name and description.
-  Each Integrated MM can connect to one **leaf subgoal**, a subgoal with no subgoals of its
+  Choose its parents and children within Integrated. **Connections** link to the outside
+  MMs it combines. For example, Harmony can combine Melody and Rhythm while both keep
+  their places. There is no minimum. These dashed lines have no direction.
+  Each Integrated MM can optionally link to one **leaf subgoal**, a subgoal with no subgoals of its
   own. A task under a subgoal does not change whether it is a leaf.
 - **Declarative** — knowledge to *know*: understand it and keep it. It is built through the
   four phases S1–S4, then kept by spaced review (SIR: after 1, 3, 7, 14 and 30 days).
