@@ -1120,7 +1120,7 @@ Built on 2026-11-08 (README, "Note to self"). None of these is authorized.
   `sir-ks02.html`'s inline `mmTypeLabel`, held in step by an offline case. Moving the label into
   a core module both call would remove the twin; it touches the Knowledge Record's own code.
 - **The IN PRO flag has no core reader the Knowledge Record uses.** `sir-ks02.html` still reads
-  and writes `mm.unclear` inline at six sites; `inProMms` is the reader for everything else.
+  and writes `mm.unclear` inline. The Note to self block uses `inProMms`.
 - **Late milestones are not in the pop-up.** The Milestones section lists the milestones whose
   dates cover today and nothing else — the user's answer on 2026-11-16 ("no also late
   milestones"), read as *no late ones*. If the opposite was meant, it is one line:

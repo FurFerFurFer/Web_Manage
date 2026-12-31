@@ -19784,6 +19784,139 @@ test('browser suites', skipUnlessChrome, async t => {
     assert.deepEqual(realErrors(page),[]);
   });
 
+  const mapBoxes = () => Object.fromEntries(Array.from(document.querySelectorAll('[data-mmid]'),g=>{
+    const r=g.getBoundingClientRect();
+    return [g.dataset.mmid,{x:r.left+r.width/2,y:r.top+r.height/2,r:Math.max(r.width,r.height)/2}];
+  }));
+  function checkMapSpacing(boxes) {
+    const ids=Object.keys(boxes);
+    for(const [i,id] of ids.entries()) for(const other of ids.slice(i+1)){
+      const a=boxes[id],b=boxes[other];
+      assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>a.r+b.r,'clear space between '+id+' and '+other);
+    }
+  }
+  function checkMapSides(boxes) {
+    const left=[44,45].map(id=>boxes[id]),right=[41,42,43].map(id=>boxes[id]);
+    assert.ok(Math.max(...left.map(p=>p.x+p.r)) < Math.min(...right.map(p=>p.x-p.r)),
+      'the Integrated heading, its Anchor and its study map all sit beyond the outside tree');
+  }
+  const openMultiverse = async (tc,mms,pos={},viewport=DIR_DESK) => {
+    const page=await openHere(tc,'sir-ks02.html',{db:seedDb({mms,pos}),hash:'#ks03',viewport});
+    await page.waitFor(HAS_SEL,{args:['[data-mmid="43"]']});
+    return page;
+  };
+  await t.test('MULTIVERSE: opening a saved pile separates all circles without writing the layout',async tc=>{
+    const mms=integratedMaps(),pos=Object.fromEntries(mms.map(m=>[m.id,{x:200,y:200}]));
+    const page=await openMultiverse(tc,mms,pos,PHONE);
+    const boxes=await page.evaluate(mapBoxes);
+    assert.equal(Object.keys(boxes).length,5);
+    checkMapSpacing(boxes);
+    checkMapSides(boxes);
+    for(const p of Object.values(boxes))assert.ok(p.x-p.r>0&&p.x+p.r<390&&p.y-p.r>100&&p.y+p.r<740,'fits phone');
+    assert.deepEqual((await page.evaluate(READ_SLOT)).pos,pos);
+    assert.deepEqual(realErrors(page),[]);
+  });
+  await t.test('MULTIVERSE: Rearrange keeps both trees apart even with a shared child and an outside parent',async tc=>{
+    const mms=integratedMaps();
+    mms[2].parentIds=[41,42,44];
+    const page=await openMultiverse(tc,mms);
+    const raw=await page.evaluate(DIR_RAW);
+    await page.evaluate(CLICK_SEL,'[title="Rearrange nodes"]');
+    await dirLanded(page,raw,'rearranged');
+    const boxes=await page.evaluate(mapBoxes);
+    checkMapSides(boxes);
+    checkMapSpacing(boxes);
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-mmid]').length),5);
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('line[marker-end]').length),5);
+    assert.deepEqual((await page.evaluate(READ_SLOT)).mms,JSON.parse(raw).slots[0].mms,'no changes after the page’s normal startup defaults');
+    assert.deepEqual(realErrors(page),[]);
+  });
+  await t.test('MULTIVERSE: a phone can zoom to one side and Fit both again without saving',async tc=>{
+    const page=await openMultiverse(tc,integratedMaps(),{},PHONE);
+    const before=await page.evaluate(mapBoxes),raw=await page.evaluate(DIR_RAW);
+    for(const [name,id] of [['Integrated',43],['Other MMs',45]]){
+      for(const [title,close] of [['Zoom to '+name,true],['Show all mind maps',false]]){
+        const sel='[title="'+title+'"]',p=await page.evaluate(DIR_BOX,sel);
+        assert.ok(p&&p.right-p.left>=44&&p.bottom-p.top>=44,title);
+        await dirPress(page,'touch',p);await dirRelease(page,'touch',p);
+        await sleep(120);
+        const after=await page.evaluate(mapBoxes);
+        if(close)assert.ok(after[id].r>before[id].r,'zoomed to '+name);
+        else assert.deepEqual(after,before,'Fit returns to both branches');
+      }
+    }
+    assert.equal(await page.evaluate(DIR_RAW),raw);
+    assert.deepEqual(realErrors(page),[]);
+  });
+  for(const kind of ['mouse','touch'])await t.test('MULTIVERSE: '+kind+' cannot stack a map on another or drag it across the gap',async tc=>{
+    const mms=integratedMaps(),pos={41:{x:650,y:200},42:{x:500,y:130},43:{x:500,y:310},44:{x:200,y:200},45:{x:80,y:200}};
+    const page=await openMultiverse(tc,mms,pos,[820,1180,{mobile:true,touch:true}]);
+    const start=await page.evaluate(mapBoxes);
+    const moved=await dirDrag(page,kind,start[43],start[42],{hold:0,before:()=>page.evaluate(mapBoxes)});
+    checkMapSpacing(moved);
+    assert.ok(moved[43].y<start[43].y,'the map followed the drag');
+    await dirDrag(page,kind,moved[43],start[44],{hold:0});
+    const end=await page.evaluate(mapBoxes);
+    checkMapSpacing(end);
+    checkMapSides(end);
+    const saved=(await page.evaluate(READ_SLOT)).pos;
+    assert.deepEqual({...saved,43:pos[43]},pos,'only the dragged map can change');
+    assert.notDeepEqual(saved[43],pos[43]);
+    await page.reload();await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:['[data-mmid="43"]']});
+    checkMapSides(await page.evaluate(mapBoxes));
+    checkMapSpacing(await page.evaluate(mapBoxes));
+    assert.deepEqual((await page.evaluate(READ_SLOT)).pos,saved);
+    assert.deepEqual(realErrors(page),[]);
+  });
+  const mapPaint = sel => {
+    const el=document.querySelector(sel);
+    const circle=el.querySelector('circle:last-of-type');
+    const color=circle?getComputedStyle(circle).fill:getComputedStyle(el).backgroundColor;
+    const [r,g,b]=color.match(/[\d.]+/g).map(Number);
+    return {red:r>g+25&&r>b+20,label:(circle?el.querySelector('text'):el).textContent.includes('IN PRO'),color};
+  };
+  const inProMaps = () => [...integratedMaps().map(m=>m.id===43?{...m,parentIds:[42],unclear:true,customColor:'#14b8a6'}:m),
+    F.mm(46,'Rhythm',{type:'integrated',parentIds:[42]})];
+  for(const [view,sel] of [['LIST','data-srch-mm'],['DIRECTORY tree','data-mmdir-row'],['CHILDREN','data-mmdir-child']]){
+    await t.test('MM IN PRO: '+view+' paints only the flagged row red in both themes',async tc=>{
+      const page=await openHere(tc,'sir-ks02.html',{db:seedDb({mms:inProMaps()}),hash:'#srch'});
+      await page.waitFor(HAS_SEL,{args:['[data-srch-mm="43"]']});
+      if(view!=='LIST'){
+        await page.evaluate(CLICK_SEL,'[data-srch-sub="directory"]');
+        await page.waitFor(HAS_SEL,{args:['[data-mmdir-row="43"]']});
+        if(view==='CHILDREN')await dirOpen(page,42);
+      }
+      for(const theme of ['grit','dark']){
+        await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+        const on=await page.evaluate(mapPaint,'['+sel+'="43"]');
+        assert.ok(on.red,view+' background in '+theme+' was '+on.color);
+        assert.ok(on.label);
+        assert.equal((await page.evaluate(mapPaint,'['+sel+'="46"]')).red,false);
+      }
+      assert.deepEqual(realErrors(page),[]);
+    });
+  }
+  await t.test('MM IN PRO: red circle inside its own rim, tap and switch off restores it',async tc=>{
+    const page=await openMultiverse(tc,inProMaps(),{},PHONE);
+    const sel='[data-mmid="43"]';
+    const on=await page.evaluate(mapPaint,sel);
+    assert.ok(on.red,'circle fill was '+on.color);
+    assert.ok(on.label);
+    const p=await page.evaluate(DIR_BOX,sel);
+    await dirPress(page,'touch',p);await dirRelease(page,'touch',p);
+    await page.waitFor(HAS_SEL,{args:['[data-mm-detail="43"] [title="IN PROGRESS: ON"]']});
+    const raw=await page.evaluate(DIR_RAW);
+    await page.evaluate(CLICK_SEL,'[title="IN PROGRESS: ON"]');
+    await dirLanded(page,raw,'IN PRO off');
+    await page.reload();await page.skipFirebase();
+    await page.waitFor(HAS_SEL,{args:[sel]});
+    const off=await page.evaluate(mapPaint,sel);
+    assert.ok(!off.red&&!off.label);
+    assert.equal(await page.evaluate(s=>getComputedStyle(document.querySelector(s+' circle:last-of-type')).stroke,sel),'rgb(20, 184, 166)');
+    assert.deepEqual(realErrors(page),[]);
+  });
+
   await t.test('INTEGRATED: dashed Connections leave every Multiverse position and arrow in place',async tc=>{
     const mms=integratedMaps(),pos={43:{x:300,y:240}};
     const draw=async maps=>{

@@ -1,6 +1,6 @@
 /* ── tests/graph-layout.test.js ────────────────────────────────────────────
-   Offline cases for graph-layout.js, the one radial layout behind KS03's
-   multiverse and true-storage.html's storage canvas.
+   Offline cases for graph-layout.js, the layouts behind KS03's Multiverse
+   and true-storage.html's storage canvas.
 
    Run ONCE, not swept over timezones: the module holds no date code at all, so
    five runs would cost five times as long and prove exactly the same thing.
@@ -35,7 +35,7 @@ vm.runInThisContext(
 );
 const GL = globalThis.TrackGraphLayout;
 
-// Minimal node records — the module reads `id` and `parentIds` and nothing else.
+// The storage layout needs only id and parentIds.
 const n = (id, parentIds) => ({ id, parentIds: parentIds || [] });
 
 const finite = p => typeof p === 'object' && p !== null &&
@@ -218,4 +218,71 @@ test('applyRepulsion composes with a cyclic layout without throwing', () => {
   const nodes = [n('top'), n('m', ['top', 'n']), n('n', ['m'])];
   const out = GL.applyRepulsion(GL.computeLayerLayout(nodes, [0, 240, 460, 680, 900]));
   assert.ok(allPositioned(out, ['top', 'm', 'n']));
+});
+
+// Multiverse uses the same branch membership and cycle entries as DIRECTORY.
+vm.runInThisContext(
+  fs.readFileSync(path.join(__dirname, '..', 'scripts', 'mm-tree-core.js'), 'utf8'),
+  { filename: 'mm-tree-core.js' }
+);
+const heading = { ...n(10), type: 'anchor', integratedRoot: true };
+function distinctMaps(maps, layout, positions) {
+  assert.equal(positions.size, maps.length);
+  for (const [i,m] of maps.entries()) {
+    const p = positions.get(m.id), r = layout.radius.get(m.id);
+    assert.ok(finite(p));
+    assert.ok((p.x-layout.mid)*(layout.left.has(m.id)?-1:1) >= r+64);
+    for (const other of maps.slice(i+1)) {
+      const q = positions.get(other.id);
+      assert.ok(Math.hypot(p.x-q.x,p.y-q.y) > r+layout.radius.get(other.id));
+    }
+  }
+}
+
+test('Multiverse separates the whole branch, not names, id spelling or outside links', () => {
+  const maps = [heading, { ...n('10'), name:'Integrated' }, n(0, [10]),
+    { ...n(12,[0,'10']),type:'integrated',connectionIds:['10',13] },
+    n(13,[14]), n(14,[13]), n(15,[15,99]), n(16,[12,17]), n(17,[16])];
+  const layout = GL.multiverse(maps);
+  assert.deepStrictEqual(layout.left, new Set(['10',13,14,15]));
+  distinctMaps(maps,layout,layout.auto);
+  const without = maps.map(m=>({...m,connectionIds:[],unclear:true}));
+  assert.deepStrictEqual(GL.multiverse(without).auto,layout.auto);
+  assert.deepStrictEqual(GL.multiverse([]).positions({}),new Map());
+});
+
+test('Multiverse honours clear spots, resolves exact ties and rejects a blocked drag', () => {
+  const maps = [heading,n(11,[10]),n(12,[10]),n(13),n(14)];
+  const layout = GL.multiverse(maps);
+  const saved = {10:{x:501,y:80},11:{x:501,y:80},12:{x:NaN,y:1},13:{x:99,y:80},14:{x:501,y:80}};
+  const copy = structuredClone(saved);
+  const positions = layout.positions(saved);
+  distinctMaps(maps,layout,positions);
+  assert.deepStrictEqual(positions.get(10),saved[10]);
+  assert.deepStrictEqual(positions.get(13),saved[13]);
+  assert.equal(layout.drag(positions,11,501,80),null);
+  assert.ok(layout.drag(positions,11,0,1000).x>layout.mid);
+  assert.deepStrictEqual(saved,copy);
+});
+
+test('Multiverse keeps hundreds of siblings clear, including a saved circle on an automatic spot', () => {
+  const maps = [heading,n(1),...Array.from({length:360},(_,i)=>({
+    ...n(20+i,[i%2 ? 10 : 1]),type:i%2 ? 'integrated' : '2'
+  }))];
+  const layout = GL.multiverse(maps);
+  distinctMaps(maps,layout,layout.auto);
+  const saved = {1:layout.auto.get(20),10:layout.auto.get(21)};
+  const placed = layout.positions(saved);
+  distinctMaps(maps,layout,placed);
+  assert.deepStrictEqual(layout.positions(Object.fromEntries(placed)),placed);
+});
+
+test('Multiverse visits each map once even along a deep chain of diamonds', () => {
+  const maps = [heading,n(1)];
+  for (let i=20;i<500;i+=2) {
+    const parents = i===20 ? [1] : [i-2,i-1];
+    maps.push(n(i,parents),n(i+1,parents));
+  }
+  const layout = GL.multiverse(maps);
+  distinctMaps(maps,layout,layout.auto);
 });

@@ -1,10 +1,10 @@
 /* ── graph-layout.js ───────────────────────────────────────────────────────
-   The one radial layout for both node canvases.
+   Geometry for both node canvases.
 
    Two pages draw a parent/child graph on an SVG canvas: sir-ks02.html's KS03
    multiverse (`mms`) and true-storage.html's storage canvas (`trueStorages`).
-   Both records carry the same two fields this module reads — `id` and
-   `parentIds` — and nothing else, so one layout serves both.
+   Storage uses the original radial layout. Multiverse uses the mind-map
+   tree's branch membership to arrange two separate groups.
 
    It used to be two copies. true-storage.html's canvas was ported from KS03,
    which meant ~120 lines of identical geometry in two files, and a fix to one
@@ -236,7 +236,134 @@
     return out;
   }
 
+  // Multiverse. Keep a clear lane down the middle, including when a user
+  // drags a circle. A space includes the label, stage ring and MG halo.
+  const MID = 360, HALF_GAP = 65, CLEARANCE = 12;
+  function mapRadius(mm) {
+    return global.TrackMMTree.isIntegratedRoot(mm) ? 55 :
+      mm.type === '2' ? 41 : mm.type === 'anchor' ? 31 : 35;
+  }
+
+  // One forest per side. Only the first path places a shared child. The SVG
+  // still draws every parent edge, even across sides. Never walk a loop twice.
+  function branches(maps) {
+    const tree = global.TrackMMTree, index = tree.childIndex(maps);
+    const roots = tree.roots(maps);
+    const queue = roots.map(m => ({ mm: m }));
+    const seen = new Set(roots.map(m => m.id));
+    for (const node of queue) {
+      node.children = [];
+      for (const child of index.get(node.mm.id) || []) {
+        if (seen.has(child.id)) continue;
+        seen.add(child.id);
+        const next = { mm: child };
+        node.children.push(next);
+        queue.push(next);
+      }
+    }
+    // Give a branch with more leaves more of the circle. With multiple
+    // roots the centre is just space, never an extra map or parent link.
+    for (let i = queue.length - 1; i >= 0; i--) {
+      queue[i].weight = queue[i].children.reduce((sum, c) => sum + c.weight, 0) || 1;
+    }
+    if (roots.length !== 1) queue.unshift({ children: queue.slice(0, roots.length) });
+    return queue;
+  }
+
+  function multiverse(maps) {
+    const outside = global.TrackMMTree.outsideMaps(maps);
+    const left = new Set(outside.map(m => m.id));
+    const radius = new Map(maps.map(m => [m.id, mapRadius(m) + (global.TrackMMTree.isIntegratedRoot(m) ? 1 : 8)]));
+    const limit = id => HALF_GAP + radius.get(id);
+    const side = id => left.has(id) ? -1 : 1;
+    const onSide = (id, p) => (p.x - MID) * side(id) >= limit(id);
+    const fits = (placed, id, p) => {
+      for (const [other, q] of placed) {
+        if (other === id) continue;
+        const gap = radius.get(id) + radius.get(other) + CLEARANCE;
+        if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 < gap * gap) return false;
+      }
+      return true;
+    };
+
+    // Search outwards from a crowded spot. Unlike a fixed number of force
+    // passes, this also separates exact ties. Every accepted point is final.
+    function reserve(placed, id, target, split) {
+      if (fits(placed, id, target)) return placed.set(id, target);
+      for (let ring = 1; ; ring++) {
+        for (let i = 0; i < 8 * ring; i++) {
+          const a = i * Math.PI / (4 * ring), d = ring * 56;
+          const p = { x: target.x + d * Math.cos(a), y: target.y + d * Math.sin(a) };
+          if ((!split || onSide(id, p)) && fits(placed, id, p)) return placed.set(id, p);
+        }
+      }
+    }
+
+    const auto = new Map();
+    function cluster(list, direction) {
+      if (!list.length) return;
+      const queue = branches(list), placed = new Map();
+      const root = queue[0];
+      // A lone branch runs downwards, so even a simple pair of chains
+      // leaves a horizontal path for links across the middle.
+      root.angle = root.children.length === 1 ? Math.PI / 2 : direction === 1 && root.children.length > 2 ? 0 : Math.PI;
+      root.span = Math.PI * 2;
+      root.depth = 0;
+      for (const node of queue) {
+        if (node.mm) {
+          const distance = node.depth * 120;
+          reserve(placed, node.mm.id, {
+            x: distance * Math.cos(node.angle), y: distance * Math.sin(node.angle)
+          }, false);
+        }
+        // About one 120-unit slot per radian on the first ring, twice as
+        // many on the next. Spread wide families before checking collisions.
+        for (let i = 0, depth = node.depth + 1; i < node.children.length; depth++) {
+          const capacity = Math.max(1, Math.floor(node.span * depth));
+          const ring = node.children.slice(i, i + capacity);
+          const total = ring.reduce((sum, c) => sum + c.weight, 0);
+          let angle = node.angle - node.span / 2;
+          for (const child of ring) {
+            child.depth = depth;
+            child.span = node.span * child.weight / total;
+            child.angle = angle + child.span / 2;
+            angle += child.span;
+          }
+          i += ring.length;
+        }
+      }
+      let offset = 0;
+      for (const [id, p] of placed) offset = Math.max(offset, limit(id) - direction * p.x);
+      for (const [id, p] of placed) auto.set(id, { x: MID + direction * offset + p.x, y: 260 + p.y });
+    }
+    cluster(outside, -1);
+    cluster(maps.filter(m => !left.has(m.id)), 1);
+
+    // Saved coordinates are preferences. Preserve legal placements first,
+    // then find space for the rest. Never repair the stored object on read.
+    function positions(saved) {
+      const placed = new Map();
+      for (const id of auto.keys()) {
+        const p = saved?.[id];
+        if (Number.isFinite(p?.x) && Number.isFinite(p?.y) && Math.abs(p.x)<1e7 && Math.abs(p.y)<1e7 &&
+            onSide(id, p) && fits(placed, id, p))
+          placed.set(id, p);
+      }
+      for (const [id, p] of auto) if (!placed.has(id)) reserve(placed, id, p, true);
+      return placed;
+    }
+
+    function drag(placed, id, x, y) {
+      if (!placed.has(id)) return null;
+      const p = { x: MID + side(id) * Math.max(limit(id), side(id) * (x - MID)), y };
+      return fits(placed, id, p) ? p : null;
+    }
+    return { auto, positions, drag, radius, left, mid: MID };
+  }
+
   global.TrackGraphLayout = {
+    multiverse: multiverse,
+    mapRadius: mapRadius,
     computeLayerLayout: computeLayerLayout,
     applyRepulsion: applyRepulsion,
     parentIdsOf: parentIdsOf

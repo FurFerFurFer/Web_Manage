@@ -52,6 +52,15 @@ slot change or migration. The Knowledge Record owns these edits.
   New maps and copies skip dangling ids. Changing type leaves links dormant.
   The dashed lines use current node coordinates, never feed layout or inheritance, and
   have no arrowhead. Whole-slot export and import preserve the field.
+- **Multiverse** (2026-12-29). Agreed: place the Integrated branch on the right and
+  all other maps on the left — because “the key is to make them clearly seperate”.
+  `TrackMMTree.outsideMaps` defines the left side, including for the dashed links.
+  Anchors inside Integrated belong on the right. Keep each circle and its rings
+  clear of every other one. See [canvas geometry](storages-source-dumps.md).
+- **IN PRO** uses the same truthy `mm.unclear` as the switch. Show a label and red
+  across the full LIST row, DIRECTORY row and CHILDREN block. Fill the Multiverse
+  circle red inside its existing rim. Never write the highlight to `customColor`
+  or change the phase or MG rings.
 - **Convert & Move** previews only a type mismatch via `conversionPlan`. The same nest
   and placement rules apply. Check every newly reachable descendant once, keep Anchors
   and inside links, and turn additional outside parents of converted MMs into Connections.

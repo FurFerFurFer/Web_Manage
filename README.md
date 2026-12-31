@@ -317,7 +317,13 @@ thing from the page and keeps its name. It currently supports:
 - **SRCH**, with two sub-tabs: **LIST**, the nested list with its search and sibling reordering,
   unchanged, and **DIRECTORY** (since 2026-11-03), the mind-map browser described under
   "SRCH → DIRECTORY" below.
-- Multiverse-style visual positioning.
+- **KS03 → Multiverse** opens with both groups in view. The Integrated root, its Anchors
+  and its maps sit on the right. All other maps sit on the left. Dashed Connections
+  can cross the gap. A shared child has one circle and keeps every parent arrow.
+  Tap a side's heading to zoom in, **Fit** to see both, or **+** and **−** to zoom.
+  Drag the background to pan or a circle to move it within its side. Circles leave
+  room for each other's rings. Opening the view keeps saved positions intact and
+  finds free space for any that clash. **Arrange** saves a fresh layout for both sides.
 - Custom colors.
 - Source-content links and text blocks. A text block can be linked to **one file** from the
   Storages page's FILES tab (since 2026-11-14): `+ file` under the block picks it, the chip
@@ -327,10 +333,10 @@ thing from the page and keeps its name. It currently supports:
 - Transfer of source content between mind maps.
 - Ratings and level templates.
 - Mind-map stage tracking.
-- An **IN PRO** (in progress) switch beside a mind map's comment box, and a red `IN PRO`
-  badge on its SRCH row while the switch is on. It was labelled UNCLEAR until 2026-10-25;
-  only the word changed — the flag is still stored as the mind map's `unclear` key, so a
-  mind map switched on before still shows it.
+- The **IN PRO** switch beside a map's comment box highlights the whole row in
+  **SRCH → LIST**, the **DIRECTORY** tree and its **CHILDREN** blocks. In Multiverse
+  the circle fills red and reads **IN PRO**. The rim keeps its own colour. Turning
+  the switch off removes both highlights. Existing marks still use the `unclear` key.
 - A **STRAT** (strategy) section under COMMENTS, on a mind map's KS03 tab and an anchor's INFO
   tab (since 2026-10-25). A mind map has at most **one STRAT of its own**, its *original*: the
   comment-style box and `+` add it, and once it exists the box gives way to it — headed
@@ -1799,7 +1805,7 @@ and `#tree` still open them, a storage still opens from its chip or `?storage=`,
 the storages or their positions changed. The four views, each reachable by its own hash —
 `#multiverse`, `#sourcedump`, `#tree`, `#files`:
 
-- **MULTIVERSE** (hidden) — the same canvas as KS03: drag a node to place it, scroll or pinch to zoom,
+- **MULTIVERSE** (hidden) keeps the storage layout. Drag a node to place it, scroll or pinch to zoom,
   drag the background to pan, `+` / `−` / `↺` to zoom and reset, `⊞` to rearrange, a fill-colour
   picker (single click opens the palette, double click toggles it on and off), right-click for
   Duplicate, and arrows from parent to child. Storages have no mind-map types, so every node
@@ -1903,8 +1909,8 @@ that no longer exists, so no root would lead to it — and a transfer onto the M
 belongs to changes nothing (the picker never offered it; the old handler would have dropped the
 block).
 
-Both canvases share one layout, `graph-layout.js`, because they draw the same shape from the
-same two fields — `id` and `parentIds`. It used to be ~120 duplicated lines in each page.
+Both canvases use [graph-layout.js](scripts/graph-layout.js). Only the Knowledge Record
+groups its circles by membership in Integrated.
 
 #### The FILES tab
 
@@ -2104,8 +2110,9 @@ Every traversal over that graph is guarded, and they all agree on one contract:
 
 > a repeated node is drawn once, and its branch ends there.
 
-That is what `TrackTrueStorage.buildTree` and KS02's SRCH view have always done, and the canvas
-layout now matches. Concretely: `leafCount` counts a node already on the stack as one leaf, and
+Multiverse starts from `TrackMMTree.roots` on each side. This gives even a loop with no
+parent outside it a starting point. It places each map once and draws every arrow.
+In the storage canvas, `leafCount` counts a node already on the stack as one leaf, and
 `layout` carries a per-path `seen` set — per-path, not global, because a diamond (two parents
 sharing one child) is legal and must still be drawn under both parents. A component made
 *entirely* of a cycle has no root for the walk to start from, so its nodes are fanned around the
@@ -2379,7 +2386,7 @@ Known limitation: on a quota failure the in-memory React state still shows the u
 | `tools/build-journey-fonts.js` | Writes `scripts/journey-fonts.js` from Google Fonts' served subsets, unmodified. Needs the network once; writes nothing unless every download checks out |
 | `scripts/true-storage-core.js` | The one definition of the storage↔source-dump relationship — the pair matcher, the pure tag writers, and the parent/child tree (`window.TrackTrueStorage`) |
 | `scripts/source-dump-core.js` | The one definition of how a source dump is read and edited (`window.TrackSourceDump`) — the breadcrumb path, the legacy text-block fallback, which MMs a dump may link, every writer KS02's page and True Storage's SOURCE DUMP tab share, and a text block's file: its writers, `linkTargets` (every block a file can be linked to) and `blocksForFile`. Holds no date code; a new title's day is a parameter |
-| `scripts/graph-layout.js` | The one radial canvas layout behind KS03's multiverse and the True Storage canvas — `computeLayerLayout`, `applyRepulsion`, and the cycle guards both need (`window.TrackGraphLayout`) |
+| `scripts/graph-layout.js` | `TrackGraphLayout` lays out mind maps on two sides in Multiverse and handles the original radial layout for True Storage. Both guard against cycles. |
 | `scripts/schedule-paste-core.js` | The one definition of the `::: track-schedule` paste format — a pasted timetable in both directions (`window.TrackSchedulePaste`). Holds no date code at all; every weekday-to-calendar-day question belongs to `calendar-core.js` |
 | `scripts/quest-core.js` | The one definition of what a Quest is (`window.TrackQuest`) — membership, the pure flag writers, the pruned tree, the starred rollup, and the day-scoped routine tick. Read by `progress.html` and `index.html`, so neither can drift. Holds no date code; the day is a parameter |
 | `scripts/note-to-self-core.js` | The one definition of what the Note to self pop-up holds (`window.TrackNoteToSelf`): `forcedFor` (the deadlines due today, the ones today is a caution day of and today's day notes — `TrackCalendar.buildDaySchedule`'s own lists — plus `overdueDeadlines`, the only definition of a deadline past due and not ticked), the rows as links into Progress, `questHtml`, the one Quest row renderer, which Home's Quest panel uses too, and the IN PRO block — `inProMms` (the mind maps whose `unclear` flag is on, in stored order) and `inProHtml` (one button, and its rows only while open, each a link to `sir-ks02.html?mm=<id>`) — and the milestone blocks: `activeMilestones` (every milestone whose dates cover today), `milestonesHtml` and `milestoneHref` (`documentations.html?goal=<owner>`). Read-only and total; no date code — today is a parameter |
@@ -2922,7 +2929,7 @@ It runs three layers:
 | Offline schema tests | `tests/schema.test.js` | The canonical slot definition in `schema.js`: defaults and ids, legacy normalization and unknown-key survival, canonical field and recursive goal-tree validation, fatal-versus-warning classification, ambiguous slot identity, and validation reporting without repair |
 | Offline storage-relationship tests | `tests/true-storage-core.test.js` | The storage↔source-dump pair in `true-storage-core.js`: the matcher including both negative directions, exact id comparison, damaged input, the pure tag writers and their identity-when-unchanged contract, `repointDump` moving a tag when its content moves, and the parent/child tree including cycles |
 | Offline source-dump tests | `tests/source-dump-core.test.js` | Every source-dump writer both Source Dump pages share, in `source-dump-core.js`: KS02's record shapes, a new title taking over its parent's MM sections, a parent that no longer exists refused, a duplicated parent id losing no section, the descendant delete and the breadcrumb path across a parentId cycle, transfers into an existing and a new section with a self-transfer refused, the legacy `text` block, which MMs a dump may link, identity when nothing changes, spreading so unknown keys survive, totality over damaged input — all with numeric and string ids mixed, as KS02 and True Storage mint them; and `linkTargets`: every block of a `textBlocks` list in stored order with the file it names, the legacy block left out, `blocksForFile` agreeing with it |
-| Offline layout tests | `tests/graph-layout.test.js` | The radial canvas layout in `graph-layout.js`: single roots, trees, diamonds, disconnected components, dangling parent ids, custom and damaged radii — and above all **parent cycles**, which used to blow the stack and render both canvas pages blank |
+| Offline layout tests | `tests/graph-layout.test.js` | Both layouts in `graph-layout.js`, including parent cycles, diamonds, disconnected components, invalid parents, mixed id types, saved collisions, crowded branches, drag limits and the gap between groups |
 | Offline table tests | `tests/doc-table-core.test.js` | A documentation table's shape in `doc-table-core.js`: `mergeMap` geometry, merge normalization and clamping, `merges` being absent rather than empty, covered text surviving a merge, column widths normalising to a conserved total and following a row or column change, band geometry and the row/column move that permutes `rows`, `merges` and `colWidths` together, and the `::: track-table` paste format in both directions including a wrong-cell-count refusal against its line number |
 | Offline milestone tests | `tests/milestone-core.test.js` | Where a milestone stands, in `milestone-core.js`: parity with verbatim copies of the `progress.html` functions it replaced (`countProgress`, `isMMTargetMet`, `buildSirDoneMap`, `collectMilestoneOwners`, `collectMilestoneBlocks`) on acyclic data, and the two deliberate differences — link cycles terminate, a block reached twice counts once. The lateness rule: the end day is not late, an empty milestone never is, to-learn alone keeps one late, malformed or inverted dates are undated, and `dayDiff` across month, year and leap boundaries without a `Date`. To-learn read through `toLearn` with **numeric** mind-map ids, never `mmTargets` keys. The report, `lateById`'s first holder, the wording, and the slip writer: recorded only for an already-late milestone, one record per day's edit from one due day, removed on a move back, never `[]`. A mind map's kind: `isProcedural` accepting `'2'` and `2` but not a junk type, `stageOf` reading a Procedural MM stored in SIR or FINISHED as S4 and nothing else, and never writing, and `liveSessions` leaving out exactly a Procedural MM's sessions — numeric ids, its input returned itself when nothing is left out, junk entries passed through. A Procedural MM's target: `targetFor` stripping the phase from the target and every waypoint and dropping a waypoint left with no level, returning anything else itself; `targetMet` judging it by level alone; and a phase-only waypoint being no work for the overdue rule. `unreachedOn`: the milestone covering the day or an overdue one, first and last day inclusive, from today on only, a level equal to the waypoint reached, one record per mind map with late before active and the soonest end first, numeric ids, and total on malformed input |
 | Offline Note to self tests | `tests/note-to-self-core.test.js` | What the Note to self pop-up holds, in `note-to-self-core.js`, swept with the calendar: `questHtml` with no options pinned **byte for byte** against a verbatim copy of the inline Home code it replaced, and with the pop-up's options every row a link answering to no `[data-quest-*]` hook; overdue as a due day before today and not ticked (the due day itself is due, a truthy `done` is ticked, a day that is not a day is never late, across a year boundary); the due, caution and day-note lists as `buildDaySchedule`'s own — a chosen caution day, a legacy `startDate` run-up, a ticked run-up silenced; every row linking where it is edited, a caution row to its due day; escaping of every title, detail and id; totality over malformed slots; structural cases for no date code and no storage; and IN PRO — any truthy `unclear` in stored order, a shut block that is one button and holds no row or name, an open one whose rows link to `sir-ks02.html?mm=<id>`, the muted line when there is none, escaping, and `mmKindLabel` compared with the `mmTypeLabel` line read out of `sir-ks02.html`; and the milestone blocks — only milestones whose dates cover today, a late and an upcoming one left out, soonest end first, the link to the owner goal's page, the "ends" and "left" wording, escaping; and the SIR rows — per mind map its earliest open review due today or before, missed first, done, skipped and future ones and a Procedural mind map's sessions left out, ties in stored order, links to `sir-ks02.html?mm=<id>`, escaping |

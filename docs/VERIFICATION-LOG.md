@@ -6711,3 +6711,44 @@ so there one letter was enough.
   received from another tab during confirmation, as did 4 synthetic Firebase,
   18 search and 9 same-page cases. No suspend. The source and tests matched before
   and after and matched the working site. Script syntax and `git diff --check` passed.
+
+## 2026-12-29 to 30 · Two sides in Multiverse and red IN PRO maps
+
+Owner: “the key is to make them clearly seperate”, “Make sure for any MM none
+of them overlap each other” and “Entire MM block in srch highlighted clearly red
+and highlight the inside of circle in Multiverse red”.
+
+- On `4c86a06`, eight new browser cases failed. Saved circles stacked, Arrange
+  mixed the two groups, mouse and touch could overlap maps, and red was missing
+  from LIST, DIRECTORY, CHILDREN and the circle interior.
+- The first revision moved the original away from the pointer on Duplicate.
+  Keeping that circle in place when fitting the copy restored the next click.
+  For Arrange the comparison now starts after the usual KS02 startup defaults.
+  All 23 focused browser cases passed, including the phone's side zoom and Fit,
+  outside links, shared children, conversion, reload and switching IN PRO off.
+- All 25 geometry cases passed, including 360 siblings and a chain of 240 pairs
+  with shared parents. In 225 more graphs with loops and overlapping saved
+  points, 1,120,350 pair checks found no collisions. Inputs stayed intact.
+- Looked at Chrome screenshots before and after with 18 sample maps at 1366×800,
+  820×1180, 390×844 and 320×700, covering Grit and Night. All 18 circles fit
+  on opening. Also inspected 4 and 90 maps. Circle and badge text contrast was
+  5.79:1 in Grit and 6.19:1 in Night.
+- The first two full runs, 29 and 30 December, each passed 734 of 735 main browser
+  cases and all other suites. Journey turned two sheets on one wheel gesture, as
+  on 27 December. That case passed alone once on `4c86a06` and twice on this
+  version. The first four Journey cases also passed together on both versions.
+  In those runs the longest gaps between wheel ticks were 169 and 243 ms,
+  close to the 260 ms cutoff. No changes to Journey or its tests.
+- All five pages mounted at `127.0.0.1:8765` with the notes widget and Firebase
+  skipped. Used Enter on the Integrated heading and a map, switched IN PRO on,
+  checked SRCH, chose Arrange and reloaded. At maximum fit scale the heading
+  centres the branch. The temporary check needed the Enter character and
+  subpixel tolerance. Only `unclear` and the chosen layout changed.
+- Opened that saved sample on all five pages of `4c86a06`. Four kept all
+  fields unchanged. Schedule added its usual empty `toLearn` and `mmTargets`.
+  No page errors or lost data. No real iOS hardware, Safari, private workspace
+  or live Firebase sync tested. Touch was emulated.
+- The final `node tests/run.js` on 30 December, 17:21–17:40 Bangkok time, passed
+  all 44 suites with no skips. Chrome ran 735 main cases, 4 synthetic Firebase
+  conflicts, 18 search and 9 same-page cases. No suspend. Source and test files
+  matched before and after. Script syntax and `git diff --check` passed.

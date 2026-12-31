@@ -5768,6 +5768,127 @@ button.cal-doc-origin:hover {
    mouse drag hovers exactly the row or block it is lighting. At (0,3,0) the
    hover colour would win and a drop target would never show as one. */
 
+/* Knowledge Record. The red centre indicates IN PRO. The rim stays the
+   map's own colour. Reserve the footer outside the zoomable diagram. */
+.ks02-page {
+  --mm-in-pro: var(--color-tag-unclear);
+  --mm-in-pro-row: #582529;
+  --mm-in-pro-hover: #6b2b30;
+}
+html[data-theme="grit"] .ks02-page {
+  --mm-in-pro-row: #ffd9d7;
+  --mm-in-pro-hover: #ffc6c3;
+}
+.mm-universe {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  --mm-edge: clamp(0px, var(--mm-split), 100%);
+}
+.mm-universe .mm-sides {
+  display: grid;
+  grid-template-columns: var(--mm-edge) minmax(0, 1fr);
+  flex: none;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.mm-sides span {
+  container-type: inline-size;
+  height: 2.75rem;
+}
+.mm-sides button {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  height: 100%;
+  padding: 0 .5rem;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+.mm-sides button:hover { background: var(--color-surface); }
+@container (width < 7rem) {
+  .mm-sides button { visibility: hidden; }
+}
+.mm-sides span:last-child { color: var(--color-primary-text); }
+.mm-sides, .mm-sides + svg {
+  background: linear-gradient(90deg, transparent var(--mm-edge),
+    var(--color-border) var(--mm-edge), var(--color-border) calc(var(--mm-edge) + 1px),
+    color-mix(in srgb,var(--color-primary) 6%,transparent) calc(var(--mm-edge) + 1px));
+}
+.mm-map-footer {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem 5rem .875rem .875rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+.mm-map-tools > button, .mm-map-tools > div > button {
+  min-width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 .5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.mm-map-tools > button:last-child {
+  background-color: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary-text);
+}
+.mm-map-tools > button:hover, .mm-map-tools > div > button:hover { background-color: var(--color-surface-hover); }
+.mm-sides button:focus-visible,
+.mm-map-tools button:focus-visible,
+.mm-universe g[role="button"]:focus-visible,
+[data-srch-mm]:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .mm-map-tools > button, .mm-map-tools > div > button {
+    height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}
+@media (max-width: 460px) {
+  .mm-map-footer { padding-left: .375rem; padding-right: 4.25rem; }
+  .mm-map-footer .mm-map-tools { gap: .125rem; }
+  .mm-map-tools > button { padding: 0 .25rem; }
+}
+
+/* Match the specificity of DIRECTORY's drag states, which take precedence
+   while a row is being lifted or acting as a drop target. */
+.ks02-page [data-srch-view] [data-srch-mm][data-mm-in-pro],
+.mmdir [data-mmdir-list] .mmdir-block[data-mm-in-pro],
+.mmdir .mmdir-bar .mmdir-row[data-mm-in-pro] {
+  background-color: var(--mm-in-pro-row);
+  box-shadow: inset 3px 0 var(--mm-in-pro);
+  color: var(--color-text);
+}
+.ks02-page #root [data-mm-in-pro]:where(:hover,[aria-current]):not([data-mmdir-hit],[data-mmdir-state],[data-mmdir-ticked]) {
+  background-color: var(--mm-in-pro-hover);
+}
+.ks02-page [data-mm-in-pro] > :is(.text-gray-400,.text-gray-500,.text-gray-600) {
+  color: var(--color-text);
+}
+.ks02-page .mm-in-pro-badge {
+  flex: none;
+  white-space: nowrap;
+  padding: .125rem .375rem;
+  border-radius: .25rem;
+  font-size: .625rem;
+  line-height: 1rem;
+  font-weight: 700;
+  background: var(--mm-in-pro);
+  color: var(--color-surface);
+}
+
 /* The phone's own long-press behaviours — the callout, a text selection, the
    tap flash — would fire before a hold could finish. */
 .mmdir .mmdir-block,

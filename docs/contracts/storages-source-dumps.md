@@ -53,11 +53,13 @@ A `trueStorages` item is a **storage**, owned by `true-storage.html`, and it may
   `linkWouldLoop` is the **one** loop test: both pickers filter through it (their `parentId`
   prop) and both writers (`addLinkedTask`, `addLinkedSubGoal`) refuse through it. Prevention is
   not a substitute for the guards — a loop can already be stored or arrive through sync.
-- The radial canvas layout has exactly **one** definition, `graph-layout.js`, loaded by
-  `sir-ks02.html` and `true-storage.html` as a one-line delegate each. It was ~120 duplicated lines
-  per page, which meant the cycle guard above had to be written twice — the same duplication shape
-  that cost this project the deadline caution predicate. Do not re-inline it, and do not add a
-  second copy for a third canvas.
+- **Canvas geometry** lives in `graph-layout.js`. True Storage uses the original radial
+  layout. Multiverse uses `TrackMMTree.roots` and `childIndex` within each side, marking
+  maps at enqueue. A shared child gets one place and keeps every parent arrow. Dashed
+  Connections never enter placement. Use the same clearances for automatic placement,
+  saved positions, additions and drag. A saved point on the wrong side or occupied
+  by another circle gets a free spot for display. Opening, fitting and zooming write
+  nothing. Drag and Arrange keep the existing `pos` format and save path.
 - Source dumps are a **different** graph: `parentId` is singular, so a dump inside a cycle has its
   one parent inside that cycle and is nobody's descendant. Downward walks cannot reach one; only
   the upward breadcrumb walk can, because it starts wherever it is asked to. That walk is
